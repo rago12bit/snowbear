@@ -6,6 +6,7 @@ import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, r
 import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 import { crowdDelay, withCrowd } from './crowd.ts';
+import { decideAirAlert } from './airAlert.ts';
 import { acceptHit, buildingKey, landmarkKey, placeFromKnown, pointsTo, searchTexts } from './place.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
@@ -665,4 +666,30 @@ test('riders: the newest reports from this run, read together; one wrong figure 
   assert.equal(withCrowd({ ...leg, delayMin: 20, delayUpdatedAt: t(-45) }, crowd).delayMin, 40);
   assert.equal(withCrowd({ ...leg, delayMin: 20, delayUpdatedAt: t(-1) }, crowd).delayMin, 20);
   assert.equal(withCrowd(leg, crowd).delayMin, 40);
+});
+
+test('air alerts: announce a playable window once, cancel it once if it falls through, quiet at night', () => {
+  // 06:00 UTC is 11:30 AM IST.
+  const smog = { pm25: 180, category: 'Very poor' as const };
+  const fc = (windows: { start: string; end: string; pm25: number; chanceClean?: number }[]) => ({ next24: [], windows, factor: 1, source: 'open-meteo' as const, fetchedAt: now.toISOString() });
+  const w = { start: t(120), end: t(240), pm25: 80, chanceClean: 0.3 };
+  const first = decideAirAlert(null, 'North Campus', smog, fc([w]), now);
+  assert.match(first.send!.title, /Cleaner air at North Campus, 1:30 PM to 3:30 PM today/);
+  assert.match(first.send!.body, /About AQI \d+, moderate, against \d+ now\. 30% chance/);
+  // Same window next run, a little worse but inside the deadband: nothing new.
+  const second = decideAirAlert(first.memory, 'North Campus', smog, fc([{ ...w, pm25: 105 }]), new Date(now.getTime() + 30 * 60_000));
+  assert.equal(second.send, undefined);
+  // Falls through: one cancel, and memory cleared.
+  const third = decideAirAlert(second.memory, 'North Campus', smog, fc([{ ...w, pm25: 150 }]), new Date(now.getTime() + 60 * 60_000));
+  assert.match(third.send!.title, /the 1:30 PM window has closed/);
+  assert.deepEqual(third.memory, {});
+  // Air already playable: nothing to say.
+  assert.equal(decideAirAlert(null, 'X', { pm25: 70, category: 'Moderate' as const }, fc([w]), now).send, undefined);
+  // At 11:30 PM IST, wait for the morning.
+  const night = new Date('2026-12-18T18:00:00Z');
+  assert.equal(decideAirAlert(null, 'X', smog, fc([{ ...w, start: '2026-12-19T02:30:00Z', end: '2026-12-19T04:30:00Z' }]), night).send, undefined);
+  // An announced window that has ended is forgotten without a message.
+  const later = decideAirAlert(first.memory, 'X', smog, fc([]), new Date(now.getTime() + 5 * 3_600_000));
+  assert.equal(later.send, undefined);
+  assert.deepEqual(later.memory, {});
 });

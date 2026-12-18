@@ -1,0 +1,2 @@
+/* In the "amplify" layer that index.css declares: above Tailwind's reset, below its utilities. */
+@import '@aws-amplify/ui-react/styles.css' layer(amplify);

@@ -4,6 +4,7 @@
 
 import { assessConnection, decideAlert, type AlertMemory, type Leg } from '../../shared/fog';
 import { crowdDelay, withCrowd } from '../../shared/crowd';
+import { decideAirAlert, type AirAlertMemory } from '../../shared/airAlert';
 import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
 import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
@@ -168,6 +169,8 @@ function refreshAir() {
     });
     const prevBias = (g.forecast ? (JSON.parse(g.forecast) as { bias?: BiasState }).bias : null) ?? null;
     const { assessment, forecast } = refreshGround(readings, series, prevBias);
+    // The same alert rule as the real air job.
+    const decision = decideAirAlert(g.alertMemory ? (JSON.parse(g.alertMemory) as AirAlertMemory) : null, g.name, assessment, forecast);
     patch('Ground', {
       id: g.id,
       forecast: forecast ? JSON.stringify(forecast) : null,
@@ -175,7 +178,9 @@ function refreshAir() {
       readings: JSON.stringify(readings),
       cleanestHours: JSON.stringify(cleanestHours(history)),
       latestAt: now(),
+      alertMemory: JSON.stringify(decision.memory),
     });
+    if (decision.send) insert('Alert', { source: 'air', title: decision.send.title, body: decision.send.body, refId: g.id, read: false });
   }
   return true;
 }
