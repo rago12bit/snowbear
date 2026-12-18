@@ -236,13 +236,15 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
 
       <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
 
-      {preview !== null && (
+      {preview !== null && preview !== trip.first.delayMin && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
           <span className="min-w-0 flex-1">
-            {t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
+            {preview === 0
+              ? t(`What if ${trip.first.trainNo} is on time?`, `अगर ${trip.first.trainNo} समय पर हो तो?`)
+              : t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
           </span>
           <Button className="!min-h-9" onClick={() => report(preview)}>
-            {t(`Report +${preview} min`, `+${preview} मिनट दर्ज करें`)}
+            {preview === 0 ? t('Report on time', 'समय पर दर्ज करें') : t(`Report ${preview} min late`, `${preview} मिनट लेट दर्ज करें`)}
           </Button>
           <Button variant="quiet" className="!min-h-9" onClick={() => setPreview(null)}>
             {t('Reset', 'वापस')}
