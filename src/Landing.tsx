@@ -58,7 +58,7 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
         <span className="board text-2xl">Snowbear</span>
         <div className="flex items-center gap-4">
           <LangSwitch />
-          <button onClick={onSignIn} className="text-[15px] font-medium underline-offset-4 hover:underline">
+          <button onClick={onSignIn} className="text-base font-medium underline-offset-4 hover:underline">
             {t('Sign in', 'साइन इन')}
           </button>
         </div>
@@ -99,8 +99,8 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
                   <Signal tone={r.tone} size={11} />
                 </span>
                 <div>
-                  <p className="board text-[30px] sm:text-[36px]">{pick(r.verdict)}</p>
-                  <p className="mt-1.5 max-w-[60ch] text-[15px] text-muted">{pick(r.detail)}</p>
+                  <p className="board text-3xl sm:text-4xl">{pick(r.verdict)}</p>
+                  <p className="mt-1.5 max-w-[60ch] text-base text-muted">{pick(r.detail)}</p>
                 </div>
               </div>
             </div>

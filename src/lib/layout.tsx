@@ -148,7 +148,7 @@ export function Headline({ children, tone }: { children: ReactNode; tone?: 'go' 
           }}
         />
       )}
-      <div className="min-w-0 text-[15px] leading-snug">{children}</div>
+      <div className="min-w-0 text-base leading-snug">{children}</div>
     </div>
   );
 }

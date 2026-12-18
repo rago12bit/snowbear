@@ -166,7 +166,7 @@ export function ReliefPage(_: PageProps) {
       }
     >
       <h1 className="board text-3xl">{t('Blanket Run', 'कंबल अभियान')}</h1>
-      <p className="mt-1.5 text-[15px] text-muted">
+      <p className="mt-1.5 text-base text-muted">
         {t(
           'Get donated warm clothes to the shelters that asked, without two volunteers driving the same load.',
           'दान के गर्म कपड़े उन रैन बसेरों तक पहुँचाएँ जिन्होंने माँगे हैं, ताकि दो स्वयंसेवक एक ही सामान न ले जाएँ।',
@@ -188,7 +188,7 @@ export function ReliefPage(_: PageProps) {
             const to = need && shelterById.get(need.shelterId);
             return (
               <div key={b.id} className="rounded-2xl border border-ink/25 bg-card p-4">
-                <p className="text-[17px] font-semibold">{plural(b.quantity, b.kind, t)}</p>
+                <p className="text-lg font-semibold">{plural(b.quantity, b.kind, t)}</p>
                 <p className="mt-0.5 text-sm text-muted">
                   {from?.name}
                   {to ? t(` to ${to.name}`, ` से ${to.name}`) : ''}
@@ -202,7 +202,7 @@ export function ReliefPage(_: PageProps) {
                       href={directions(from, to)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-[15px] font-semibold hover:border-fog"
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
                     >
                       <Navigation size={16} /> {t('Directions', 'रास्ता')}
                     </a>
@@ -348,7 +348,7 @@ export function ReliefPage(_: PageProps) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-7">
-      <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
+      <h2 className="mb-3 text-lg font-semibold">{title}</h2>
       {children}
     </section>
   );

@@ -10,6 +10,7 @@ import { FOG_COLOR, tripVerdict } from '../fog/FogPage';
 import { BAND_COLOR, airVerdict, bandTone, istClock } from '../air/bands';
 import { client, localMode, parseJson, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
+import { useRailPaths } from '../../lib/rail';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { airField, useAirSpan, useWind, windFrom } from '../../lib/airflow';
@@ -25,7 +26,7 @@ type Ground = Model<'Ground'>;
 type Layer = 'trains' | 'air' | 'blankets';
 type Focus = Layer | 'all';
 
-function useWinter() {
+export function useWinter() {
   const [alerts, setAlerts] = useState<Model<'Alert'>[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [grounds, setGrounds] = useState<Ground[]>([]);
@@ -89,9 +90,11 @@ export function TodayPage({ goTo }: PageProps) {
     .filter((x) => x.active !== false)
     .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
-  const places = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
+  const rail = useRailPaths(journeys.map(({ trip }) => trip));
+  const geocoded = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
+  const places = { ...geocoded, ...rail.places };
   const topTrip = journeys[0];
-  const routes = journeys.map((j) => ({ ...j, route: tripRoute(j.trip, j.live, places) }));
+  const routes = journeys.map((j) => ({ ...j, route: tripRoute(j.trip, j.live, places, rail.paths[j.trip.id]) }));
 
   // Hourly visibility at every station on the user's journeys.
   const stations = [...new Set(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]))]
@@ -400,7 +403,7 @@ export function TodayPage({ goTo }: PageProps) {
       overlay={
         <div className="space-y-2">
           <Headline tone={headline.tone}>{headline.text}</Headline>
-          <div className="pointer-events-auto flex gap-1.5 overflow-x-auto pb-1" role="radiogroup" aria-label={t('Show on the map', 'मैप पर दिखाएँ')}>
+          <div className="chip-row pointer-events-auto flex gap-1.5 overflow-x-auto pb-1 pr-6" role="radiogroup" aria-label={t('Show on the map', 'मैप पर दिखाएँ')}>
             {chips.map(([k, label, Icon]) => (
               <Chip
                 key={k}
@@ -481,7 +484,7 @@ export function TodayPage({ goTo }: PageProps) {
       </div>
 
       <section className="mt-7">
-        <h2 className="mb-3 text-[17px] font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
+        <h2 className="mb-3 text-lg font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
         {unread.length === 0 ? (
           <p className="text-sm text-muted">{t('Nothing needs you right now.', 'अभी आपके लिए कुछ ज़रूरी नहीं।')}</p>
         ) : (
@@ -515,7 +518,7 @@ function Row({ Icon, tab, goTo, tone, title, sub }: { Icon: LucideIcon; tab: Tab
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2">
           <Signal tone={tone} size={8} />
-          <span className="board truncate text-[22px]">{title}</span>
+          <span className="board truncate text-xl">{title}</span>
         </p>
         <p className="mt-1 truncate text-sm text-muted">{sub}</p>
       </div>

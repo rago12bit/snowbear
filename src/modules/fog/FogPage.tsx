@@ -3,8 +3,10 @@ import { CheckCircle2, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X }
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
+import { NewTripForm } from './NewTripForm';
 import { client, errorText, localMode, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
+import { useRailPaths } from '../../lib/rail';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
@@ -50,7 +52,9 @@ export function FogPage(_: PageProps) {
     .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
     .sort((a, b) => RANK[a.live.level] - RANK[b.live.level]);
 
-  const places = usePlaces(active.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
+  const rail = useRailPaths(active.map(({ trip }) => trip));
+  const geocoded = usePlaces(active.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
+  const places = { ...geocoded, ...rail.places };
 
   const { pins, lines } = useMemo(() => {
     const pins: Pin[] = [];
@@ -60,7 +64,7 @@ export function FogPage(_: PageProps) {
       const c = trip.second ? places[trip.second.to] : null;
       const fog = tripFog(trip);
       const fogAt = (name: string) => fog.find((p) => p.place === name);
-      const route = tripRoute(trip, live, places);
+      const route = tripRoute(trip, live, places, rail.paths[trip.id]);
       route?.legs.forEach((points, i) => {
         const timed = route.timed[i];
         const now = Date.now();
@@ -97,7 +101,7 @@ export function FogPage(_: PageProps) {
   }, [active, places]);
 
   const movers: Mover[] = active.flatMap(({ trip, live }) => {
-    const route = tripRoute(trip, live, places);
+    const route = tripRoute(trip, live, places, rail.paths[trip.id]);
     if (!route) return [];
     const at = trainAt(route, live, Date.now());
     return [
@@ -136,7 +140,7 @@ export function FogPage(_: PageProps) {
           {checking ? t('Checking', 'जाँच हो रही है') : t('Check now', 'अभी जाँचें')}
         </Button>
       </div>
-      <p className="mt-1.5 text-[15px] text-muted">
+      <p className="mt-1.5 text-base text-muted">
         {t('Two trains, one change. Know early if fog will cost you the connection.', 'दो ट्रेनें, एक बदलाव। पहले से जानिए कि कोहरे से कनेक्शन तो नहीं छूटेगा।')}
       </p>
 
@@ -399,7 +403,7 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
 
       <div className="mt-4 flex flex-wrap gap-2">
         <a
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-[15px] font-semibold hover:border-fog"
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
           href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
           target="_blank"
           rel="noreferrer"
@@ -442,7 +446,7 @@ function DelayPicker({ current, onPick }: { current: number | null; onPick: (m: 
     if (editing !== null && editing.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 600) onPick(n);
     setEditing(null);
   };
-  const cell = 'flex h-11 min-w-0 items-center justify-center px-1 text-[14px] font-medium tabular-nums transition-colors';
+  const cell = 'flex h-11 min-w-0 items-center justify-center px-1 text-sm font-medium tabular-nums transition-colors';
   return (
     <div role="radiogroup" aria-label={t('Delay', 'देरी')} className="grid grid-cols-5 divide-x divide-line overflow-hidden rounded-xl border border-line bg-card">
       {PRESETS.map((m) => {
@@ -583,8 +587,8 @@ function Timeline({
       }}
     >
       <div className={cx('rounded-lg border bg-card px-2 py-1 text-left leading-tight shadow-sm', strong ? 'border-ink/40' : 'border-line')}>
-        <span className="board block text-[17px]">{time}</span>
-        <span className="block whitespace-nowrap text-[11px] text-muted">{label}</span>
+        <span className="board block text-lg">{time}</span>
+        <span className="block whitespace-nowrap text-xs text-muted">{label}</span>
       </div>
     </div>
   );
@@ -596,7 +600,7 @@ function Timeline({
           {second ? t(`Change at ${trip.first.to}`, `${trip.first.to} पर बदलाव`) : t(`Arriving at ${trip.first.to}`, `${trip.first.to} पहुँचना`)}
         </p>
         <span
-          className="board shrink-0 rounded-full px-3 py-1 text-[18px]"
+          className="board shrink-0 rounded-full px-3 py-1 text-lg"
           style={{
             color: live.level === 'tight' ? 'var(--color-sodium-ink)' : tone,
             background: `color-mix(in srgb, ${tone} 14%, transparent)`,
@@ -713,7 +717,7 @@ function Timeline({
             : flag(sched, false, clock(trip.first.scheduledArr), t('Timetable', 'समय सारणी'))}
         </div>
         {/* time axis */}
-        <div className="relative mt-2 h-4 border-t border-line text-[10px] text-muted tabular-nums">
+        <div className="relative mt-2 h-4 border-t border-line text-xs text-muted tabular-nums">
           {ticks.map((at) => (
             <span key={at} className="absolute top-0.5 -translate-x-1/2" style={{ left: x(at) }}>
               {shortClock(at)}
@@ -767,175 +771,5 @@ function FogStations({ fog }: { fog: FogPoint[] }) {
         );
       })}
     </ul>
-  );
-}
-
-function NewTripForm({ onDone }: { onDone: () => void }) {
-  const t = useT();
-  const base = new Date(Date.now() + 30 * 60_000);
-  const at = (min: number) => toLocalInput(new Date(base.getTime() + min * 60_000));
-  const [f, setF] = useState({
-    label: '',
-    t1: '',
-    from1: '',
-    to1: '',
-    dep1: at(0),
-    arr1: at(90),
-    t2: '',
-    dep2: at(120),
-    arr2: at(240),
-    to2: '',
-    transfer: '10',
-    alts: '',
-  });
-  const [direct, setDirect] = useState<boolean | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const iso = (v: string) => new Date(v).toISOString();
-
-  // "12951 21:40, 12953 22:30" -> alternatives on the same day as leg 2.
-  const parseAlts = () =>
-    f.alts
-      .split(',')
-      .map((s) => s.trim().match(/^(\S+)\s+(\d{1,2}):(\d{2})$/))
-      .filter((m): m is RegExpMatchArray => !!m)
-      .map(([, trainNo, h, m]) => {
-        const d = new Date(f.dep2);
-        d.setHours(Number(h), Number(m), 0, 0);
-        if (d < new Date(f.dep2)) d.setDate(d.getDate() + 1);
-        return { trainNo, scheduledDep: d.toISOString() };
-      });
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    const { errors } = await client.models.Trip.create({
-      label: f.label || null,
-      first: {
-        trainNo: f.t1,
-        from: f.from1,
-        to: f.to1,
-        scheduledDep: iso(f.dep1),
-        scheduledArr: iso(f.arr1),
-      },
-      second: direct
-        ? null
-        : {
-            trainNo: f.t2,
-            from: f.to1,
-            to: f.to2,
-            scheduledDep: iso(f.dep2),
-            scheduledArr: iso(f.arr2),
-          },
-      transferMin: direct ? null : Number(f.transfer),
-      alternatives: direct ? [] : parseAlts(),
-      active: true,
-    });
-    setSaving(false);
-    setError(errors ? errorText(errors) : null);
-    if (!errors) onDone();
-  };
-
-  return (
-    <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-card p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="board text-2xl">{t('New journey', 'नई यात्रा')}</h2>
-        <button type="button" onClick={onDone} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label={t('Close', 'बंद करें')}>
-          <X size={18} />
-        </button>
-      </div>
-      <fieldset>
-        <legend className="mb-2 text-[15px] font-semibold">{t('Is it one train, or do you change?', 'एक ही ट्रेन है, या बीच में बदलनी है?')}</legend>
-        <div role="radiogroup" className="grid grid-cols-2 divide-x divide-line overflow-hidden rounded-xl border border-line">
-          {[
-            {
-              v: true,
-              en: 'Direct train',
-              hi: 'सीधी ट्रेन',
-              subEn: 'One train all the way',
-              subHi: 'एक ही ट्रेन से पूरी यात्रा',
-            },
-            {
-              v: false,
-              en: 'With a change',
-              hi: 'बीच में बदलाव',
-              subEn: 'Two trains, one change',
-              subHi: 'दो ट्रेनें, एक बदलाव',
-            },
-          ].map((o) => (
-            <button
-              key={String(o.v)}
-              type="button"
-              role="radio"
-              aria-checked={direct === o.v}
-              onClick={() => setDirect(o.v)}
-              className={cx('px-3 py-2.5 text-left transition-colors', direct === o.v ? 'bg-ink text-paper' : 'bg-card hover:bg-paper')}
-            >
-              <span className="block text-[15px] font-semibold">{t(o.en, o.hi)}</span>
-              <span className={cx('block text-xs', direct === o.v ? 'text-paper/70' : 'text-muted')}>{t(o.subEn, o.subHi)}</span>
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      {direct !== null && (
-        <>
-          <Field label={t('Name (optional)', 'नाम (ज़रूरी नहीं)')}>
-            <Input value={f.label} onChange={set('label')} placeholder={t('Home for the holidays', 'छुट्टियों में घर')} />
-          </Field>
-          <fieldset className="grid grid-cols-2 gap-2.5">
-            <legend className="mb-2 text-[15px] font-semibold">{direct ? t('Your train', 'आपकी ट्रेन') : t('First train', 'पहली ट्रेन')}</legend>
-            <Field label={t('Train number', 'ट्रेन नंबर')}>
-              <Input required value={f.t1} onChange={set('t1')} placeholder="12560" />
-            </Field>
-            <span />
-            <Field label={t('From', 'कहाँ से')}>
-              <Input required value={f.from1} onChange={set('from1')} placeholder="New Delhi" />
-            </Field>
-            <Field label={direct ? t('To', 'कहाँ तक') : t('Change at', 'कहाँ बदलेंगे')}>
-              <Input required value={f.to1} onChange={set('to1')} placeholder={direct ? 'Indore' : 'Kanpur Central'} />
-            </Field>
-            <Field label={t('Leaves', 'निकलती है')}>
-              <Input required type="datetime-local" value={f.dep1} onChange={set('dep1')} />
-            </Field>
-            <Field label={t('Gets in', 'पहुँचती है')}>
-              <Input required type="datetime-local" value={f.arr1} onChange={set('arr1')} />
-            </Field>
-          </fieldset>
-          {!direct && (
-            <>
-              <fieldset className="grid grid-cols-2 gap-2.5">
-                <legend className="mb-2 text-[15px] font-semibold">{t('Connecting train', 'आगे की ट्रेन')}</legend>
-                <Field label={t('Train number', 'ट्रेन नंबर')}>
-                  <Input required value={f.t2} onChange={set('t2')} placeholder="15004" />
-                </Field>
-                <Field label={t('To', 'कहाँ तक')}>
-                  <Input required value={f.to2} onChange={set('to2')} placeholder="Gorakhpur" />
-                </Field>
-                <Field label={t('Leaves', 'निकलती है')}>
-                  <Input required type="datetime-local" value={f.dep2} onChange={set('dep2')} />
-                </Field>
-                <Field label={t('Gets in', 'पहुँचती है')}>
-                  <Input required type="datetime-local" value={f.arr2} onChange={set('arr2')} />
-                </Field>
-              </fieldset>
-              <Field label={t('Minutes you need to change platforms', 'प्लेटफ़ॉर्म बदलने में कितने मिनट लगेंगे')}>
-                <Input type="number" min={0} value={f.transfer} onChange={set('transfer')} />
-              </Field>
-              <Field
-                label={t('Later trains you could take instead', 'बाद की ट्रेनें जो आप ले सकते हैं')}
-                hint={t('Train number and time, e.g. 12553 12:40, 15708 14:10', 'ट्रेन नंबर और समय, जैसे 12553 12:40, 15708 14:10')}
-              >
-                <Input value={f.alts} onChange={set('alts')} />
-              </Field>
-            </>
-          )}
-          <ErrorNote message={error} />
-          <Button type="submit" disabled={saving} className="w-full">
-            {saving ? t('Saving', 'सेव हो रहा है') : t('Watch this journey', 'इस यात्रा पर नज़र रखें')}
-          </Button>
-        </>
-      )}
-    </form>
   );
 }

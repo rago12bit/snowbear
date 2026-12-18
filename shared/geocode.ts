@@ -4,16 +4,18 @@
 const geoCache = new Map<string, { lat: number; lon: number } | null>();
 
 // "Kanpur Central", "Agra Cantt", "Howrah Jn" -> the town the geocoder knows.
-const STATION_WORDS = /\b(railway station|station|central|junction|jn|jct|cantt|cantonment|city|terminus|terminal|rs)\b\.?/gi;
+const STATION_WORDS = /\b(railway station|station|central|junction|jn|jct|cantt|cantonment|city|terminus|terminal|term|rs|bg|mg|ng)\b\.?/gi;
 
 /** Coordinates for an Indian place or station name, or null if not found. */
 export async function geocodeIndia(name: string): Promise<{ lat: number; lon: number } | null> {
   const key = name.trim().toLowerCase();
   if (geoCache.has(key)) return geoCache.get(key)!;
 
-  const tries = [name.trim(), name.replace(STATION_WORDS, '').replace(/\s+/g, ' ').trim()].filter(
-    (v, i, a) => v && a.indexOf(v) === i,
-  );
+  // Timetable names like "Indore Jn Bg" or "H Nizamuddin": try the name, then without
+  // railway words, then its longest single word.
+  const bare = name.replace(STATION_WORDS, '').replace(/\s+/g, ' ').trim();
+  const longest = bare.split(' ').sort((a, b) => b.length - a.length)[0] ?? '';
+  const tries = [name.trim(), bare, longest].filter((v, i, a) => v && v.length > 2 && a.indexOf(v) === i);
   let found: { lat: number; lon: number } | null = null;
   for (const q of tries) {
     const res = await fetch(

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { LocateFixed, MapPin, Plus, RefreshCw, X } from 'lucide-react';
-import { categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
-import type { AirForecast } from '../../../shared/forecast';
+import { LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { aqiFromPm25, categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
+import { biasFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
-import { MapView, type Pin } from '../../lib/MapView';
+import { MapView, type Mover, type Pin } from '../../lib/MapView';
+import { airSeriesAt, useAirSpan } from '../../lib/airflow';
+import { AirChart } from './AirChart';
 import type { PageProps } from '../../lib/nav';
 import { Board, Button, Empty, ErrorNote, Field, Input, cx } from '../../lib/ui';
-import { BAND_HI, agoT, useT, type T } from '../../lib/i18n';
+import { BAND_HI, agoT, useLang, useT, type T } from '../../lib/i18n';
 import { BAND_COLOR, airVerdict, istClock, windowLabel } from './bands';
 
 type Ground = Model<'Ground'>;
@@ -23,8 +25,21 @@ const EMPTY: GroundAssessment = {
   note: 'Waiting for the first reading.',
 };
 
+const NEAR_NOW = 10 * 60_000;
+
 export function AirPage(_: PageProps) {
-  const t = useT();
+  const { lang, t } = useLang();
+  const [now, setNow] = useState(() => Date.now());
+  const [at, setAt] = useState(now);
+  const [probe, setProbe] = useState<{ lat: number; lon: number; series: HourValue[] | null } | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      setAt((a) => (Math.abs(a - now) < NEAR_NOW ? n : a));
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [now]);
   const [grounds, setGrounds] = useState<Ground[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -48,15 +63,67 @@ export function AirPage(_: PageProps) {
     [grounds],
   );
 
-  const pins: Pin[] = ranked.map(({ ground, assessment }, i) => ({
-    id: ground.id,
-    lat: ground.lat,
-    lon: ground.lon,
-    label: `${ground.name}: ${assessment.pm25 ?? t('no reading', 'रीडिंग नहीं')}`,
-    color: BAND_COLOR[assessment.category],
-    radius: i === 0 ? 11 : 8,
-    glow: i === 0 && assessment.pm25 !== null,
-  }));
+  // Each ground's model series, scaled to its station reading now (as the forecast is).
+  const rawSpan = useAirSpan(
+    ranked.map((r) => ({ id: r.ground.id, lat: r.ground.lat, lon: r.ground.lon })),
+    true,
+  );
+  const span = useMemo(() => {
+    const out: Record<string, HourValue[]> = {};
+    for (const r of ranked) {
+      const series = rawSpan[r.ground.id];
+      if (!series) continue;
+      const k = r.assessment.pm25 === null ? 1 : biasFactor(r.assessment.pm25, valueAtSmooth(series, now));
+      out[r.ground.id] = series.map((h) => ({ at: h.at, value: h.value * k }));
+    }
+    return out;
+  }, [rawSpan, ranked, now]);
+  const isNow = Math.abs(at - now) < NEAR_NOW;
+  /** PM2.5 at a ground at the chosen time: the station-corrected reading now, the model otherwise. */
+  const pmAt = (r: Ranked): number | null => {
+    if (isNow && r.assessment.pm25 !== null) return r.assessment.pm25;
+    const v = span[r.ground.id] ? valueAtSmooth(span[r.ground.id], at) : undefined;
+    return v === undefined ? r.assessment.pm25 : Math.round(v);
+  };
+
+  const pins: Pin[] = ranked.map((r, i) => {
+    const pm = pmAt(r);
+    return {
+      id: r.ground.id,
+      lat: r.ground.lat,
+      lon: r.ground.lon,
+      label: `${r.ground.name}: ${pm === null ? t('no reading', 'रीडिंग नहीं') : `AQI ${aqiFromPm25(pm)}`}`,
+      color: pm === null ? BAND_COLOR.unknown : BAND_COLOR[categorise(pm)],
+      radius: i === 0 ? 11 : 8,
+      glow: pm !== null && pm > 120,
+    };
+  });
+  // The AQI written on the map next to each ground, and wherever you tapped.
+  const probePm = probe?.series ? valueAtSmooth(probe.series, at) : undefined;
+  const badges: Mover[] = [
+    ...ranked.flatMap((r) => {
+      const pm = pmAt(r);
+      return pm === null ? [] : [{ id: `aqi-${r.ground.id}`, lat: r.ground.lat, lon: r.ground.lon, label: String(aqiFromPm25(pm)), color: BAND_COLOR[categorise(pm)], title: r.ground.name }];
+    }),
+    ...(probe
+      ? [
+          {
+            id: 'probe',
+            lat: probe.lat,
+            lon: probe.lon,
+            label: probePm === undefined ? '…' : `AQI ${aqiFromPm25(probePm)}`,
+            color: probePm === undefined ? '#8a9bb0' : BAND_COLOR[categorise(probePm)],
+          },
+        ]
+      : []),
+  ];
+
+  const tapMap = async (p: { lat: number; lon: number }) => {
+    setProbe({ ...p, series: null });
+    const series = await airSeriesAt(p.lat, p.lon).catch(() => []);
+    setProbe((cur) => (cur && cur.lat === p.lat && cur.lon === p.lon ? { ...p, series } : cur));
+  };
+  const timeLabel = new Date(at).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
   const refresh = async () => {
     setRefreshing(true);
@@ -71,12 +138,37 @@ export function AirPage(_: PageProps) {
   return (
     <MapSheet
       map={(pad) => (
-        <MapView fill fit={!adding} pins={pins} picked={picked} onPick={adding ? setPicked : undefined} padBottom={pad} zoom={11} />
+        <MapView fill fit={!adding && !probe} pins={pins} movers={badges} picked={picked} onPick={adding ? setPicked : tapMap} padBottom={pad} zoom={11} />
       )}
       overlay={
         <Headline tone={v ? (v.tone === 'safe' ? 'go' : v.tone === 'missed' ? 'stop' : 'sodium') : undefined}>
           {adding ? (
             t('Tap the map where the ground is.', 'मैप पर वहाँ टैप करें जहाँ ग्राउंड है।')
+          ) : probe ? (
+            <span className="flex items-center gap-2">
+              <span className="min-w-0">
+                {probePm === undefined
+                  ? t('Reading the air here…', 'यहाँ की हवा पढ़ रहे हैं…')
+                  : t(
+                      `Here, ${isNow ? 'now' : timeLabel}: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}`,
+                      `यहाँ, ${isNow ? 'अभी' : timeLabel}: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}`,
+                    )}
+              </span>
+              <button
+                type="button"
+                className="shrink-0 rounded-full border border-line px-2 py-0.5 text-sm font-medium transition-colors hover:border-ink"
+                onClick={() => {
+                  setPicked({ lat: probe.lat, lon: probe.lon });
+                  setAdding(true);
+                  setProbe(null);
+                }}
+              >
+                {t('Save as ground', 'ग्राउंड बनाएँ')}
+              </button>
+              <button type="button" aria-label={t('Close', 'बंद करें')} className="shrink-0 rounded-full p-1 text-muted hover:text-ink" onClick={() => setProbe(null)}>
+                <X size={16} />
+              </button>
+            </span>
           ) : best && v ? (
             <>
               {v.title} <span className="text-muted">{t(`at ${best.ground.name}`, `· ${best.ground.name}`)}</span>
@@ -94,7 +186,17 @@ export function AirPage(_: PageProps) {
           {refreshing ? t('Refreshing', 'रिफ़्रेश हो रहा है') : t('Refresh', 'रिफ़्रेश')}
         </Button>
       </div>
-      <p className="mt-1.5 text-[15px] text-muted">{t('Where and when to play through a smog spell.', 'धुंध के दिनों में कहाँ और कब खेलें।')}</p>
+      <p className="mt-1.5 text-base text-muted">
+        {t('Where and when to play through a smog spell. Tap any spot on the map to read its air.', 'धुंध के दिनों में कहाँ और कब खेलें। किसी भी जगह की हवा जानने के लिए मैप पर टैप करें।')}
+      </p>
+      {!isNow && (
+        <p className="reveal mt-3 flex items-center justify-between gap-3 rounded-xl bg-frost/60 px-3 py-2 text-sm">
+          <span>{t(`Showing ${timeLabel}`, `${timeLabel} दिखा रहे हैं`)}</span>
+          <button type="button" className="font-semibold underline underline-offset-4" onClick={() => setAt(now)}>
+            {t('Back to now', 'अभी पर लौटें')}
+          </button>
+        </p>
+      )}
       <ErrorNote message={note} />
 
       {best && v && (
@@ -111,7 +213,7 @@ export function AirPage(_: PageProps) {
       <div className="mt-6 space-y-3">
         {ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
         {ranked.map((r, i) => (
-          <GroundCard key={r.ground.id} r={r} best={i === 0} />
+          <GroundCard key={r.ground.id} r={r} best={i === 0} series={span[r.ground.id]} pm={pmAt(r)} now={now} at={at} onAt={setAt} isNow={isNow} />
         ))}
       </div>
 
@@ -165,41 +267,84 @@ function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
   return t(a.note, a.pm25 === null ? 'पहली रीडिंग का इंतज़ार है।' : 'पास का कोई ताज़ा स्टेशन नहीं।');
 }
 
-function GroundCard({ r, best }: { r: Ranked; best: boolean }) {
+function GroundCard({
+  r,
+  best,
+  series,
+  pm,
+  now,
+  at,
+  onAt,
+  isNow,
+}: {
+  r: Ranked;
+  best: boolean;
+  series?: HourValue[];
+  pm: number | null;
+  now: number;
+  at: number;
+  onAt: (ms: number) => void;
+  isNow: boolean;
+}) {
   const t = useT();
+  const [confirming, setConfirming] = useState(false);
   const { ground, assessment: a, forecast: f } = r;
-  const color = BAND_COLOR[a.category];
+  const cat = pm === null ? 'unknown' : categorise(pm);
+  const color = BAND_COLOR[cat];
   return (
-    <article className={cx('overflow-hidden rounded-2xl border bg-card', best ? 'border-ink/30' : 'border-line')}>
+    <article className={cx('overflow-hidden rounded-2xl border bg-card transition-colors duration-300', best ? 'border-ink/30' : 'border-line')}>
       <div className="flex">
-        <div className="w-1.5 shrink-0" style={{ background: color }} />
+        <div className="w-1.5 shrink-0 transition-colors duration-300" style={{ background: color }} />
         <div className="min-w-0 flex-1 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="truncate text-[17px] font-semibold">{ground.name}</h3>
-              <p className="mt-0.5 text-xs text-muted">{sourceLine(a, f, t)}</p>
+              <h3 className="text-lg font-semibold">{ground.name}</h3>
+              <p className="mt-0.5 text-xs text-muted">{isNow ? sourceLine(a, f, t) : t('Forecast model, corrected to the stations', 'पूर्वानुमान मॉडल, स्टेशनों से सुधारा')}</p>
             </div>
             <div className="shrink-0 text-right">
-              <p className="board text-[34px]">{a.pm25 ?? '—'}</p>
-              <p className="mt-1 text-xs font-medium" style={{ color: a.category === 'unknown' ? undefined : color }}>
-                {a.category === 'unknown' ? t('no reading', 'रीडिंग नहीं') : t(a.category, BAND_HI[a.category])}
+              <p className="text-xs text-muted">AQI</p>
+              <p className="board text-3xl tabular-nums">{pm === null ? '—' : aqiFromPm25(pm)}</p>
+              <p className="mt-0.5 text-xs font-medium" style={{ color: cat === 'unknown' ? undefined : color }}>
+                {cat === 'unknown' ? t('no reading', 'रीडिंग नहीं') : t(cat, BAND_HI[cat])}
               </p>
             </div>
           </div>
-          {f && f.next24.length > 0 && <ForecastStrip forecast={f} />}
+          {series ? <AirChart series={series} now={now} at={at} onAt={onAt} /> : f && f.next24.length > 0 && <ForecastStrip forecast={f} />}
           {f && f.windows.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {f.windows.map((w) => (
-                <span key={w.start} className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-xs">
+                <button
+                  key={w.start}
+                  type="button"
+                  onClick={() => onAt(Date.parse(w.start))}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-xs transition-colors hover:bg-frost"
+                >
                   <span className="h-2 w-2 rounded-full" style={{ background: BAND_COLOR[categorise(w.pm25)] }} />
-                  {windowLabel(w.start, w.end, t)}, {t(`about ${w.pm25}`, `लगभग ${w.pm25}`)}
-                </span>
+                  {windowLabel(w.start, w.end, t)}, {t(`AQI about ${aqiFromPm25(w.pm25)}`, `AQI लगभग ${aqiFromPm25(w.pm25)}`)}
+                </button>
               ))}
             </div>
           )}
-          <p className="mt-3 text-xs text-muted">
-            {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
-          </p>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-xs text-muted">
+              {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
+            </p>
+            {confirming ? (
+              <span className="reveal inline-flex items-center gap-1 rounded-xl bg-stop/10 py-0.5 pr-0.5 pl-2.5 text-sm">
+                {t('Remove this ground?', 'यह ग्राउंड हटाएँ?')}
+                <Button variant="quiet" className="!min-h-8 !text-stop" onClick={() => client.models.Ground.delete({ id: ground.id })}>
+                  {t('Remove', 'हटाएँ')}
+                </Button>
+                <Button variant="quiet" className="!min-h-8" onClick={() => setConfirming(false)}>
+                  {t('Keep', 'रखें')}
+                </Button>
+              </span>
+            ) : (
+              <Button variant="quiet" className="!min-h-8 text-sm" onClick={() => setConfirming(true)}>
+                <Trash2 size={15} /> {t('Remove', 'हटाएँ')}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </article>
@@ -227,7 +372,7 @@ function ForecastStrip({ forecast }: { forecast: AirForecast }) {
           />
         ))}
       </div>
-      <div className="relative mt-1 h-4 text-[11px] text-muted">
+      <div className="relative mt-1 h-4 text-xs text-muted">
         {ticks.map((i) => (
           <span key={i} className="absolute" style={{ left: `${(i / forecast.next24.length) * 100}%` }}>
             {i === 0 ? t('Now', 'अभी') : istClock(forecast.next24[i].at)}
