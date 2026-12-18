@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, MessageCircle, Plus, RefreshCw, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
@@ -6,7 +6,8 @@ import { toInput, tripFog } from './tripInput';
 import { client, errorText, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { Headline, MapSheet } from '../../lib/layout';
-import { MapView, type Line, type Pin } from '../../lib/MapView';
+import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
+import { trainAt, tripRoute } from './tripRoute';
 import type { PageProps } from '../../lib/nav';
 import { Board, Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, clock, cx, toLocalInput } from '../../lib/ui';
 import { FOG_HI, agoT, useT, type T } from '../../lib/i18n';
@@ -50,8 +51,21 @@ export function FogPage(_: PageProps) {
       const [a, b, c] = [trip.first.from, trip.first.to, trip.second.to].map((n) => places[n]);
       const fog = tripFog(trip);
       const fogAt = (name: string) => fog.find((p) => p.place === name);
-      if (a && b) lines.push({ id: `${trip.id}-1`, points: [[a.lat, a.lon], [b.lat, b.lon]], color: '#1f2a37', weight: 3, label: trip.first.trainNo });
-      if (b && c) lines.push({ id: `${trip.id}-2`, points: [[b.lat, b.lon], [c.lat, c.lon]], color: '#1f2a37', weight: 3, dashed: true, label: trip.second.trainNo });
+      const route = tripRoute(trip, live, places);
+      route?.legs.forEach((points, i) => {
+        const timed = route.timed[i];
+        const now = Date.now();
+        const running = !!timed && now >= timed.dep && now <= timed.arr;
+        lines.push({
+          id: `${trip.id}-${i}`,
+          points,
+          color: '#1f2a37',
+          weight: running ? 4 : 3,
+          dashed: i === 1 && !running,
+          flow: running,
+          label: timed?.trainNo ?? (i === 0 ? trip.first.trainNo : trip.second.trainNo),
+        });
+      });
       const station = (name: string, coords: typeof a, role: 'from' | 'change' | 'to') => {
         if (!coords) return;
         const f = fogAt(name);
@@ -73,6 +87,13 @@ export function FogPage(_: PageProps) {
     return { pins, lines };
   }, [active, places]);
 
+  const movers: Mover[] = active.flatMap(({ trip, live }) => {
+    const route = tripRoute(trip, live, places);
+    if (!route) return [];
+    const at = trainAt(route, live, Date.now());
+    return [{ id: `${trip.id}-train`, lat: at.lat, lon: at.lon, label: at.trainNo, color: at.color, idle: !at.moving }];
+  });
+
   const checkNow = async () => {
     setChecking(true);
     await client.queries.checkTrips();
@@ -83,7 +104,7 @@ export function FogPage(_: PageProps) {
 
   return (
     <MapSheet
-      map={(pad) => <MapView fill fit pins={pins} lines={lines} padBottom={pad} center={[26.5, 80.3]} zoom={6} />}
+      map={(pad) => <MapView fill fit pins={pins} lines={lines} movers={movers} padBottom={pad} padTop={100} center={[26.5, 80.3]} zoom={6} />}
       overlay={
         <Headline tone={top ? (top.live.level === 'safe' ? 'go' : top.live.level === 'tight' ? 'sodium' : 'stop') : undefined}>
           {top ? <TopLine trip={top.trip} live={top.live} /> : t('Add your two trains to watch the change.', 'बदलाव पर नज़र रखने के लिए अपनी दोनों ट्रेनें जोड़ें।')}
@@ -161,12 +182,22 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
   };
 }
 
+const MIN = 60_000;
+const PRESETS = [0, 15, 30, 60];
+
 function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   const t = useT();
-  const v = tripVerdict(trip, live, t);
-  const fog = tripFog(trip);
-  const [custom, setCustom] = useState('');
+  const [preview, setPreview] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // While dragging "what if", everything on the card answers for that delay.
+  const shown = useMemo(() => {
+    if (preview === null) return live;
+    const input = toInput(trip);
+    return assessConnection({ ...input, first: { ...input.first, delayMin: preview, delayUpdatedAt: new Date().toISOString() } });
+  }, [preview, live, trip]);
+  const delay = preview ?? trip.first.delayMin ?? 0;
+  const v = tripVerdict(trip, shown, t);
+  const fog = tripFog(trip);
 
   const report = async (delayMin: number) => {
     const { errors } = await client.models.Trip.update({
@@ -174,12 +205,7 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
       first: { ...trip.first, delayMin, delayUpdatedAt: new Date().toISOString() },
     });
     setError(errors ? errorText(errors) : null);
-    setCustom('');
-  };
-  const onCustom = (e: FormEvent) => {
-    e.preventDefault();
-    const n = Number(custom);
-    if (Number.isFinite(n) && n >= 0) void report(n);
+    setPreview(null);
   };
 
   const shareText =
@@ -196,50 +222,43 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   return (
     <article className="py-5 first:pt-0">
       <p className="mb-2 text-sm text-muted">{trip.label || t(`${trip.first.from} to ${trip.second.to}`, `${trip.first.from} से ${trip.second.to}`)}</p>
-      <Board tone={live.level} sub={v.sub}>
+      <Board tone={shown.level} sub={v.sub}>
         {v.title}
       </Board>
 
-      <Timeline trip={trip} live={live} />
+      <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
+
+      {preview !== null && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">
+            {t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
+          </span>
+          <Button className="!min-h-9" onClick={() => report(preview)}>
+            {t(`Report +${preview} min`, `+${preview} मिनट दर्ज करें`)}
+          </Button>
+          <Button variant="quiet" className="!min-h-9" onClick={() => setPreview(null)}>
+            {t('Reset', 'वापस')}
+          </Button>
+        </div>
+      )}
 
       {fog.length > 0 ? <FogStations fog={fog} /> : !trip.fogCheckedAt && <p className="mt-3 text-xs text-muted">{t('Visibility forecast arrives with the next check.', 'दृश्यता का पूर्वानुमान अगली जाँच में आएगा।')}</p>}
 
-      <div className="mt-4">
-        <p className="mb-2 text-sm font-medium">
-          {t(`${trip.first.trainNo} running late?`, `${trip.first.trainNo} लेट है?`)}
+      <div className="mt-5">
+        <p className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+          <span className="font-medium">{t(`${trip.first.trainNo} running late?`, `${trip.first.trainNo} लेट है?`)}</span>
           {trip.first.delayUpdatedAt && (
-            <span className="font-normal text-muted"> {t('Last report', 'पिछली सूचना')} {agoT(t, trip.first.delayUpdatedAt)}</span>
+            <span className="text-xs text-muted">
+              {t('Last report', 'पिछली सूचना')} {agoT(t, trip.first.delayUpdatedAt)}
+            </span>
           )}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {[0, 15, 30, 60].map((m) => (
-            <Chip key={m} active={trip.first.delayMin === m && !!trip.first.delayUpdatedAt} onClick={() => report(m)}>
-              {m === 0 ? t('On time', 'समय पर') : t(`+${m} min`, `+${m} मिनट`)}
-            </Chip>
-          ))}
-          <form onSubmit={onCustom} className="flex items-center gap-1.5">
-            <Input
-              type="number"
-              min={0}
-              inputMode="numeric"
-              aria-label={t('Delay in minutes', 'देरी, मिनट में')}
-              placeholder={t('Other', 'अन्य')}
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-              className="!min-h-9 !w-20 !py-1"
-            />
-            {custom !== '' && (
-              <Button type="submit" variant="ghost" className="!min-h-9">
-                {t('Set', 'लगाएँ')}
-              </Button>
-            )}
-          </form>
-        </div>
-        {live.uncertaintyMin > 0 && (
+        <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        {shown.uncertaintyMin > 0 && preview === null && (
           <p className="mt-2 text-xs text-muted">
             {t(
-              `Allowing ±${live.uncertaintyMin} min because ${trip.first.delayUpdatedAt ? 'the last report is getting old' : 'no delay has been reported yet'}${live.worstFog ? ` and ${live.worstFog.level} fog is forecast` : ''}.`,
-              `±${live.uncertaintyMin} मिनट जोड़े हैं, क्योंकि ${trip.first.delayUpdatedAt ? 'पिछली सूचना पुरानी हो रही है' : 'अभी तक देरी की कोई सूचना नहीं आई'}${live.worstFog ? ` और ${FOG_HI[live.worstFog.level]} कोहरे का अनुमान है` : ''}।`,
+              `Allowing ±${shown.uncertaintyMin} min because ${trip.first.delayUpdatedAt ? 'the last report is getting old' : 'no delay has been reported yet'}${shown.worstFog ? ` and ${shown.worstFog.level} fog is forecast` : ''}.`,
+              `±${shown.uncertaintyMin} मिनट जोड़े हैं, क्योंकि ${trip.first.delayUpdatedAt ? 'पिछली सूचना पुरानी हो रही है' : 'अभी तक देरी की कोई सूचना नहीं आई'}${shown.worstFog ? ` और ${FOG_HI[shown.worstFog.level]} कोहरे का अनुमान है` : ''}।`,
             )}
           </p>
         )}
@@ -263,72 +282,231 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   );
 }
 
+/** On time, +15, +30, +60 or any number: one row, one height, one border. */
+function DelayPicker({ current, onPick }: { current: number | null; onPick: (m: number) => void }) {
+  const t = useT();
+  const [editing, setEditing] = useState<string | null>(null);
+  const custom = current !== null && !PRESETS.includes(current);
+  const commit = () => {
+    const n = Math.round(Number(editing));
+    if (editing !== null && editing.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 600) onPick(n);
+    setEditing(null);
+  };
+  const cell = 'flex h-11 min-w-0 items-center justify-center px-1 text-[14px] font-medium tabular-nums transition-colors';
+  return (
+    <div role="radiogroup" aria-label={t('Delay', 'देरी')} className="grid grid-cols-5 divide-x divide-line overflow-hidden rounded-xl border border-line bg-card">
+      {PRESETS.map((m) => {
+        const on = current === m;
+        return (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onPick(m)}
+            className={cx(cell, on ? 'bg-ink text-paper' : 'text-ink hover:bg-paper')}
+          >
+            {m === 0 ? t('On time', 'समय पर') : `+${m}`}
+          </button>
+        );
+      })}
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={t('Other delay, in minutes', 'अन्य देरी, मिनट में')}
+        placeholder={t('Other', 'अन्य')}
+        value={editing ?? (custom ? `+${current}` : '')}
+        onFocus={() => setEditing(custom ? String(current) : '')}
+        onChange={(e) => setEditing(e.target.value.replace(/[^0-9]/g, ''))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') {
+            setEditing(null);
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+        className={cx(
+          cell,
+          'w-full bg-transparent text-center outline-none placeholder:text-muted focus:bg-paper',
+          custom && editing === null && '!bg-ink !text-paper',
+        )}
+      />
+    </div>
+  );
+}
+
+const shortClock = (ms: number) => {
+  const d = new Date(ms + 5.5 * 3_600_000);
+  return `${((d.getUTCHours() + 11) % 12) + 1}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+};
+
 /**
  * The change at the interchange, on a time line: when the first train gets
  * in (with its delay), the walk to the platform, the doubt, and when the
- * connection leaves. The gap that's left is the buffer.
+ * connection leaves. The arrival is draggable to ask "what if it's later?".
  */
-function Timeline({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
+function Timeline({
+  trip,
+  live,
+  delay,
+  previewing,
+  onPreview,
+}: {
+  trip: Trip;
+  live: ConnectionAssessment;
+  delay: number;
+  previewing: boolean;
+  onPreview: (m: number | null) => void;
+}) {
   const t = useT();
-  const MIN = 60_000;
+  const track = useRef<HTMLDivElement>(null);
   const sched = Date.parse(trip.first.scheduledArr);
-  const arr = sched + (trip.first.delayMin ?? 0) * MIN;
+  const arr = sched + delay * MIN;
   const walked = arr + trip.transferMin * MIN;
   const doubt = walked + live.uncertaintyMin * MIN;
   const dep = Date.parse(trip.second.scheduledDep) + (trip.second.delayMin ?? 0) * MIN;
 
-  const start = Math.min(sched, dep) - 10 * MIN;
-  const end = Math.max(doubt, dep) + 10 * MIN;
-  const x = (at: number) => `${((at - start) / (end - start)) * 100}%`;
-  const w = (a: number, b: number) => `${(Math.max(0, b - a) / (end - start)) * 100}%`;
-  const color = SIGNAL[live.level];
-  // Stack the two time labels when they would collide.
-  const close = Math.abs(arr - dep) / (end - start) < 0.2;
+  // Hold the scale still while dragging, or the track would slide under the finger.
+  const live_range = { start: Math.min(sched, dep) - 15 * MIN, end: Math.max(doubt, dep) + 15 * MIN };
+  const frozen = useRef<typeof live_range | null>(null);
+  const { start, end } = frozen.current ?? live_range;
+  const frac = (at: number) => Math.min(1, Math.max(0, (at - start) / (end - start)));
+  const x = (at: number) => `${frac(at) * 100}%`;
+  const w = (a: number, b: number) => `${Math.max(0, frac(b) - frac(a)) * 100}%`;
+
+  const spare = Math.round((dep - walked) / MIN);
+  const tone = SIGNAL[live.level];
+  const verdict =
+    spare < 0
+      ? t(`Short by ${-spare} min`, `${-spare} मिनट कम`)
+      : live.level === 'tight'
+        ? t(`${spare} min spare, ±${live.uncertaintyMin}`, `${spare} मिनट बचे, ±${live.uncertaintyMin}`)
+        : t(`${spare} min to spare`, `${spare} मिनट बचेंगे`);
+
+  // Ticks every 10, 15, 30 or 60 minutes, whichever gives four to seven.
+  const spanMin = (end - start) / MIN;
+  const step = [10, 15, 30, 60, 120].find((m) => spanMin / m <= 7) ?? 120;
+  const ticks: number[] = [];
+  for (let at = Math.ceil(start / (step * MIN)) * step * MIN; at <= end; at += step * MIN) ticks.push(at);
+
+  const setFromPointer = (clientX: number) => {
+    const box = track.current!.getBoundingClientRect();
+    const at = start + ((clientX - box.left) / box.width) * (end - start);
+    onPreview(Math.max(0, Math.min(180, Math.round((at - sched) / MIN / 5) * 5)));
+  };
+
+  const flag = (at: number, top: boolean, time: string, label: string, strong?: boolean) => (
+    <div className="absolute" style={{ left: x(at), transform: `translateX(-${frac(at) * 100}%)`, [top ? 'bottom' : 'top']: 0 }}>
+      <div className={cx('rounded-lg border bg-card px-2 py-1 text-left leading-tight shadow-sm', strong ? 'border-ink/40' : 'border-line')}>
+        <span className="board block text-[17px]">{time}</span>
+        <span className="block whitespace-nowrap text-[11px] text-muted">{label}</span>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="mt-5" aria-label={t(
-        `Arrives ${clock(new Date(arr).toISOString())}, connection leaves ${clock(new Date(dep).toISOString())}`,
-        `${clock(new Date(arr).toISOString())} पर पहुँचेगी, आगे की ट्रेन ${clock(new Date(dep).toISOString())} पर निकलेगी`,
-      )}>
-      <div className="relative h-9">
-        {/* track */}
-        <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-line" />
-        {/* delay */}
-        {arr > sched && <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/70" style={{ left: x(sched), width: w(sched, arr) }} />}
-        {/* platform change */}
-        <div className="absolute top-1/2 h-3 -translate-y-1/2 rounded-full bg-ink/80" style={{ left: x(arr), width: w(arr, walked) }} />
-        {/* doubt */}
-        {live.uncertaintyMin > 0 && (
-          <div
-            className="absolute top-1/2 h-3 -translate-y-1/2 rounded-r-full"
-            style={{
-              left: x(walked),
-              width: w(walked, doubt),
-              background: 'repeating-linear-gradient(135deg, rgb(31 42 55 / 0.35) 0 3px, transparent 3px 6px)',
+    <div className="mt-5 rounded-2xl border border-line bg-card px-4 pt-3 pb-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 truncate text-sm text-muted">{t(`Change at ${trip.first.to}`, `${trip.first.to} पर बदलाव`)}</p>
+        <span
+          className="board shrink-0 rounded-full px-3 py-1 text-[18px]"
+          style={{ color: live.level === 'tight' ? 'var(--color-sodium-ink)' : tone, background: `color-mix(in srgb, ${tone} 14%, transparent)` }}
+        >
+          {verdict}
+        </span>
+      </div>
+
+      <div
+        className="relative mt-3 select-none"
+        aria-label={t(
+          `Arrives ${clock(new Date(arr).toISOString())}, connection leaves ${clock(new Date(dep).toISOString())}`,
+          `${clock(new Date(arr).toISOString())} पर पहुँचेगी, आगे की ट्रेन ${clock(new Date(dep).toISOString())} पर निकलेगी`,
+        )}
+      >
+        {/* arriving train, above the track */}
+        <div className="relative h-[46px]">
+          {flag(arr, true, clock(new Date(arr).toISOString()), t(`${trip.first.trainNo} gets in${delay ? `, +${delay}` : ''}`, `${trip.first.trainNo} पहुँचे${delay ? `, +${delay}` : ''}`), previewing)}
+        </div>
+        <div className="relative h-7" ref={track}>
+          {/* stems from the flags to the track */}
+          <div className="absolute top-0 h-1/2 w-px bg-ink/30" style={{ left: x(arr) }} />
+          <div className="absolute bottom-0 h-1/2 w-px bg-ink/30" style={{ left: x(dep) }} />
+          <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-line" />
+          {arr > sched && <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/60" style={{ left: x(sched), width: w(sched, arr) }} />}
+          <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80" style={{ left: x(arr), width: w(arr, walked) }} />
+          {live.uncertaintyMin > 0 && (
+            <div
+              className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-r-full"
+              style={{
+                left: x(walked),
+                width: w(walked, doubt),
+                background: 'repeating-linear-gradient(135deg, rgb(31 42 55 / 0.35) 0 3px, transparent 3px 6px)',
+              }}
+            />
+          )}
+          {/* the gap that decides it: spare time in the verdict colour, or the shortfall in red */}
+          {dep > walked ? (
+            <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full" style={{ left: x(walked), width: w(walked, dep), background: tone }} />
+          ) : (
+            <div
+              className="absolute top-1/2 h-4 -translate-y-1/2 rounded-md ring-2 ring-stop"
+              style={{ left: x(dep), width: w(dep, walked), background: 'repeating-linear-gradient(135deg, rgb(207 74 60 / 0.55) 0 3px, transparent 3px 6px)' }}
+            />
+          )}
+          {/* the connection leaves */}
+          <div className="absolute top-0 h-full w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: x(dep) }} />
+          {/* drag the arrival to ask "what if" */}
+          <button
+            type="button"
+            role="slider"
+            aria-label={t(`What if ${trip.first.trainNo} is later?`, `अगर ${trip.first.trainNo} और लेट हो?`)}
+            aria-valuemin={0}
+            aria-valuemax={180}
+            aria-valuenow={delay}
+            aria-valuetext={t(`${delay} min late`, `${delay} मिनट लेट`)}
+            className={cx(
+              'absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none rounded-full border-[3px] border-card shadow-md active:cursor-grabbing',
+              previewing ? 'bg-sodium' : 'bg-ink',
+            )}
+            style={{ left: x(arr) }}
+            onPointerDown={(e) => {
+              frozen.current = { start, end };
+              (e.target as HTMLElement).setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (frozen.current) setFromPointer(e.clientX);
+            }}
+            onPointerUp={() => {
+              frozen.current = null;
+            }}
+            onKeyDown={(e) => {
+              const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -5 : 0;
+              if (!d) return;
+              e.preventDefault();
+              onPreview(Math.max(0, Math.min(180, delay + d)));
             }}
           />
-        )}
-        {/* buffer to departure */}
-        {dep > walked && (
-          <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full" style={{ left: x(walked), width: w(walked, dep), background: color, opacity: 0.85 }} />
-        )}
-        {/* departure of the connection */}
-        <div className="absolute inset-y-0 w-0.5 rounded-full bg-ink" style={{ left: x(dep) }} />
+        </div>
+        {/* connection, below the track */}
+        <div className="relative h-[46px]">
+          {flag(dep, false, clock(new Date(dep).toISOString()), t(`${trip.second.trainNo} leaves`, `${trip.second.trainNo} छूटे`), true)}
+        </div>
+        {/* time axis */}
+        <div className="relative mt-2 h-4 border-t border-line text-[10px] text-muted tabular-nums">
+          {ticks.map((at) => (
+            <span key={at} className="absolute top-0.5 -translate-x-1/2" style={{ left: x(at) }}>
+              {shortClock(at)}
+            </span>
+          ))}
+        </div>
       </div>
-      <div className={cx('relative mt-1 text-[12px] leading-tight text-muted', close ? 'h-[72px]' : 'h-9')}>
-        <span className="absolute -translate-x-1/2 text-center" style={{ left: x(arr), top: close && arr < dep ? 36 : 0 }}>
-          <span className="block font-semibold text-ink">{clock(new Date(arr).toISOString())}</span>
-          {t(`${trip.first.trainNo} in`, `${trip.first.trainNo} आएगी`)}
-        </span>
-        <span className="absolute -translate-x-1/2 text-center" style={{ left: x(dep), top: close && dep <= arr ? 36 : 0 }}>
-          <span className="block font-semibold text-ink">{clock(new Date(dep).toISOString())}</span>
-          {t(`${trip.second.trainNo} out`, `${trip.second.trainNo} जाएगी`)}
-        </span>
-      </div>
-      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-        <Key swatch="bg-stop/70">{t('Delay', 'देरी')}</Key>
+
+      <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <Key swatch="bg-stop/60">{t('Delay', 'देरी')}</Key>
         <Key swatch="bg-ink/80">{t(`${trip.transferMin} min to change`, `बदलने के ${trip.transferMin} मिनट`)}</Key>
         {live.uncertaintyMin > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(31_42_55/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
+        <span className="ml-auto">{t('Drag the dot to try a delay', 'देरी आज़माने के लिए बिंदु खिसकाएँ')}</span>
       </p>
     </div>
   );

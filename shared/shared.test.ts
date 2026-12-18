@@ -5,7 +5,8 @@ import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
 import { findVagueQuantities, flagVagueness, segmentsFromTranscribe } from './recipe.ts';
 import { remainingNeed, suggestPickups } from './relief.ts';
 import { structureFromText } from './recipe-rules.ts';
-import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt } from './forecast.ts';
+import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt, valueAtSmooth } from './forecast.ts';
+import { pointAlong, smoothPath, whereAt } from './route.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
 const t = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -306,4 +307,35 @@ test('recipe rules: in "jab X tab Y" only X is the cue', () => {
   const r = structureFromText('Poha', 'Do cup poha dho lo. Rai daalo, jab rai chatakne lage tab pyaaz daalo.');
   assert.deepEqual(r.steps[1].cues, ['jab rai chatakne lage']);
   assert.equal(r.ingredients.find((i) => i.item.includes('poha'))?.amount, 'Do cup');
+});
+
+test('forecast: smooth lookup blends between hours', () => {
+  const s = [{ at: t(0), value: 100 }, { at: t(60), value: 200 }];
+  assert.equal(valueAtSmooth(s, Date.parse(t(15))), 125);
+  assert.equal(valueAtSmooth(s, Date.parse(t(60))), 200);
+  assert.equal(valueAtSmooth(s, Date.parse(t(100))), 200);
+  assert.equal(valueAtSmooth(s, Date.parse(t(400))), undefined);
+});
+
+test('route: smooth path passes through every stop', () => {
+  const stops: [number, number][] = [[28.64, 77.22], [26.45, 80.35], [26.76, 83.37]];
+  const { points, stopIndex } = smoothPath(stops, 16);
+  stopIndex.forEach((idx, i) => {
+    assert.ok(Math.abs(points[idx][0] - stops[i][0]) < 1e-9 && Math.abs(points[idx][1] - stops[i][1]) < 1e-9);
+  });
+  // Two stops bend into an arc rather than a straight line.
+  const arc = smoothPath([[28, 77], [28, 79]], 8).points;
+  assert.notEqual(arc[4][0], 28);
+});
+
+test('route: point along a path, by distance', () => {
+  const p = pointAlong([[0, 0], [0, 1], [0, 3]], 0.5);
+  assert.ok(Math.abs(p[1] - 1.5) < 1e-9);
+});
+
+test('route: traveller waits at the change between trains', () => {
+  const legs = [{ trainNo: 'A', dep: 0, arr: 100 }, { trainNo: 'B', dep: 150, arr: 250 }];
+  assert.deepEqual(whereAt(legs, 50), { leg: 0, frac: 0.5, trainNo: 'A', moving: true });
+  assert.deepEqual(whereAt(legs, 120), { leg: 1, frac: 0, trainNo: 'B', moving: false });
+  assert.equal(whereAt(legs, 300).frac, 1);
 });

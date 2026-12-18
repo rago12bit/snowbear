@@ -32,3 +32,44 @@ export const visibilityForecast = (lat: number, lon: number) =>
     'visibility',
   );
 
+
+/** Hourly PM2.5 for the past two days and the next two. */
+export const pm25Span = (lat: number, lon: number) =>
+  hourly(
+    `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&hourly=pm2_5&past_days=2&forecast_days=2&timeformat=unixtime`,
+    'pm2_5',
+  );
+
+/** Hourly wind at each point, past two days and next two: eastward and northward m/s. */
+export interface WindSeries {
+  lat: number;
+  lon: number;
+  times: number[];
+  u: number[];
+  v: number[];
+}
+
+export async function windGrid(points: { lat: number; lon: number }[]): Promise<WindSeries[]> {
+  const lat = points.map((p) => p.lat.toFixed(3)).join(',');
+  const lon = points.map((p) => p.lon.toFixed(3)).join(',');
+  const res = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&past_days=2&forecast_days=2&timeformat=unixtime`,
+    { signal: AbortSignal.timeout(10_000) },
+  );
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status} for wind`);
+  const body = (await res.json()) as Hourly | Hourly[];
+  const all = Array.isArray(body) ? body : [body];
+  return all.map((b, i) => {
+    const speed = b.hourly.wind_speed_10m ?? [];
+    const dir = b.hourly.wind_direction_10m ?? [];
+    // Direction is where the wind comes from, clockwise from north.
+    const rad = (j: number) => ((dir[j] ?? 0) * Math.PI) / 180;
+    return {
+      lat: points[i].lat,
+      lon: points[i].lon,
+      times: b.hourly.time.map((t) => t * 1000),
+      u: b.hourly.time.map((_, j) => -(speed[j] ?? 0) * Math.sin(rad(j))),
+      v: b.hourly.time.map((_, j) => -(speed[j] ?? 0) * Math.cos(rad(j))),
+    };
+  });
+}
