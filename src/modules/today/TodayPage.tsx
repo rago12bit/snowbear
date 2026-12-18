@@ -97,7 +97,7 @@ export function TodayPage({ goTo }: PageProps) {
   const stations = [...new Set(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]))]
     .map((name) => (places[name] ? { name, ...places[name]! } : null))
     .filter((p): p is { name: string; lat: number; lon: number } => !!p);
-  const visibility = useVisibility(stations, localMode ? topTrip?.trip.first.to : undefined);
+  const visibility = useVisibility(stations);
   const visAt = (name: string, h: number) => {
     const series: HourValue[] | undefined = visibility[name];
     return series ? valueAtSmooth(series, atMs(h)) : undefined;

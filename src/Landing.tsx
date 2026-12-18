@@ -22,10 +22,10 @@ const ROWS: Row[] = [
     name: ['Clear Air', 'साफ़ हवा'],
     who: ['A captain picking practice time', 'प्रैक्टिस का समय चुनता कप्तान'],
     tone: 'tight',
-    verdict: ['Wait till 2:30 PM', 'दोपहर 2:30 तक रुकें'],
+    verdict: ['Wait till 3 PM', 'दोपहर 3 बजे तक रुकें'],
     detail: [
-      'North Campus ground clears to about 70 in the afternoon, from 180 this morning.',
-      'नॉर्थ कैंपस ग्राउंड पर हवा सुबह के 180 से दोपहर तक लगभग 70 हो जाएगी।',
+      'North Campus ground clears to about 58 by mid-afternoon, from 255 this morning.',
+      'नॉर्थ कैंपस ग्राउंड पर हवा सुबह के 255 से दोपहर तक लगभग 58 हो जाएगी।',
     ],
   },
   {
