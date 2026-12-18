@@ -339,7 +339,7 @@ body {
   top: -9px;
   height: 14px;
   pointer-events: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14' shape-rendering='crispEdges'%3E%3Cpath d='M0 14V10h6V8h8V6h10V8h8v2h12V6h6V4h12V6h6v4h14V8h8V6h8v2h6v4h8v4z' fill='%23ffffff'/%3E%3Cpath d='M0 14v-2h120v2z' fill='%23dcebf8'/%3E%3C/svg%3E")
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 14V10C8 6 16 5 26 8S44 4 58 7S80 10 92 6S112 7 120 10V14Z' fill='%23ffffff'/%3E%3C/svg%3E")
     repeat-x bottom / 120px 14px;
   filter: drop-shadow(0 -1px 0 rgb(42 111 211 / 0.12));
 }

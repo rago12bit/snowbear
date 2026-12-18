@@ -46,19 +46,20 @@ export function Snowflake({ size = 32, className }: { size?: number; className?:
   );
 }
 
-/** Stepped, pixel-edged drifts of snow. */
+/** Soft, rolling drifts of snow, with a cool shadow where one bank meets the next. */
 export function SnowHills({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 1440 120" preserveAspectRatio="none" shapeRendering="crispEdges">
-      <path
-        d="M0 70 H60 V62 H120 V56 H200 V60 H260 V66 H340 V72 H420 V64 H500 V54 H560 V48 H640 V54 H700 V62 H780 V70 H860 V66 H940 V58 H1000 V50 H1080 V44 H1140 V50 H1200 V58 H1280 V64 H1360 V58 H1440 V120 H0 Z"
-        fill="#e4f1fb"
-      />
-      <path
-        d="M0 92 H80 V86 H160 V80 H240 V84 H320 V90 H420 V96 H520 V90 H600 V84 H700 V80 H780 V86 H880 V92 H980 V88 H1060 V80 H1160 V76 H1240 V82 H1340 V88 H1440 V120 H0 Z"
-        fill="#ffffff"
-      />
-      <path d="M0 116 H1440 V120 H0 Z" fill="#dcebf8" />
+    <svg className={className} viewBox="0 0 1440 120" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="sh-front" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#eaf3fb" />
+        </linearGradient>
+      </defs>
+      <path d="M0 62 C 110 40, 230 42, 350 56 S 590 82, 720 64 S 950 32, 1080 44 S 1320 72, 1440 50 V120 H0 Z" fill="#e3f0fa" />
+      <path d="M0 62 C 110 40, 230 42, 350 56 S 590 82, 720 64 S 950 32, 1080 44 S 1320 72, 1440 50" fill="none" stroke="#ffffff" strokeWidth="2" strokeOpacity="0.9" />
+      <path d="M0 86 C 160 68, 300 72, 440 84 S 700 100, 860 82 S 1120 64, 1260 76 S 1400 90, 1440 82 V120 H0 Z" fill="#cfe3f4" />
+      <path d="M0 91 C 160 73, 300 77, 440 89 S 700 105, 860 87 S 1120 69, 1260 81 S 1400 95, 1440 87 V120 H0 Z" fill="url(#sh-front)" />
     </svg>
   );
 }
