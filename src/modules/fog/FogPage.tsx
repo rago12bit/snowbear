@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { assessConnection, type ConnectionInput, type Leg, type RiskLevel } from '../../../shared/fog';
+import { assessConnection, type RiskLevel } from '../../../shared/fog';
+import { fogLevel } from '../../../shared/forecast';
+import { toInput, tripFog } from './tripInput';
 import { client, errorText, type Model } from '../../lib/amplify';
 import type { PageProps } from '../../lib/nav';
 import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, ago, clock, toLocalInput } from '../../lib/ui';
@@ -7,26 +9,6 @@ import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, ago, c
 type Trip = Model<'Trip'>;
 
 const LEVEL_TEXT: Record<RiskLevel, string> = { safe: 'On track', tight: 'Tight', missed: 'At risk' };
-
-function toInput(trip: Trip): ConnectionInput {
-  const leg = (l: Trip['first']): Leg => ({
-    trainNo: l.trainNo,
-    from: l.from,
-    to: l.to,
-    scheduledDep: l.scheduledDep,
-    scheduledArr: l.scheduledArr,
-    delayMin: l.delayMin ?? undefined,
-    delayUpdatedAt: l.delayUpdatedAt ?? undefined,
-  });
-  return {
-    first: leg(trip.first),
-    second: leg(trip.second),
-    transferMin: trip.transferMin,
-    alternatives: (trip.alternatives ?? [])
-      .filter((a): a is NonNullable<typeof a> => !!a)
-      .map((a) => ({ trainNo: a.trainNo, scheduledDep: a.scheduledDep, delayMin: a.delayMin ?? undefined })),
-  };
-}
 
 export function FogPage(_: PageProps) {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -70,6 +52,10 @@ export function FogPage(_: PageProps) {
         </div>
         <NewTripForm />
       </div>
+      <p className="mt-8 text-xs text-muted">
+        Visibility forecasts:{' '}
+        <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a> (CC BY 4.0).
+      </p>
     </>
   );
 }
@@ -110,9 +96,11 @@ function TripCard({ trip }: { trip: Trip }) {
       <p className="mt-3">{live.message}</p>
       {live.uncertaintyMin > 0 && (
         <p className="mt-1 text-xs text-muted">
-          Includes ±{live.uncertaintyMin} min because the last delay report is old or missing.
+          Includes ±{live.uncertaintyMin} min because the last delay report is old or missing
+          {live.worstFog ? ', and fog is forecast' : ''}.
         </p>
       )}
+      <FogLine trip={trip} />
       <form onSubmit={reportDelay} className="mt-4 flex flex-wrap items-end gap-2">
         <Field label={`Delay on ${trip.first.trainNo} (min)`}>
           <Input type="number" min={0} value={delay} onChange={(e) => setDelay(e.target.value)} className="w-28" />
@@ -126,6 +114,30 @@ function TripCard({ trip }: { trip: Trip }) {
       </form>
       <ErrorNote message={error} />
     </Card>
+  );
+}
+
+const FOG_TONE = { none: 'safe', shallow: 'neutral', moderate: 'tight', dense: 'missed', 'very dense': 'missed' } as const;
+
+function FogLine({ trip }: { trip: Trip }) {
+  const fog = tripFog(trip);
+  if (fog.length === 0) {
+    return trip.fogCheckedAt ? null : <p className="mt-2 text-xs text-muted">Visibility forecast arrives with the next check.</p>;
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted">Visibility forecast:</span>
+      {fog.map((p) => {
+        const level = fogLevel(p.visibilityM);
+        const metres = p.visibilityM >= 10_000 ? '10 km+' : p.visibilityM >= 1000 ? `${(p.visibilityM / 1000).toFixed(1)} km` : `${p.visibilityM} m`;
+        return (
+          <Badge key={p.place + p.at} tone={FOG_TONE[level]}>
+            {p.place} ~{clock(p.at)}: {metres}
+            {level !== 'none' ? ` · ${level} fog` : ''}
+          </Badge>
+        );
+      })}
+    </div>
   );
 }
 

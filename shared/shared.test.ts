@@ -4,6 +4,7 @@ import { assessConnection, shouldAlert, staleness } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
 import { findVagueQuantities, flagVagueness, segmentsFromTranscribe } from './recipe.ts';
 import { remainingNeed, suggestPickups } from './relief.ts';
+import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt } from './forecast.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
 const t = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -173,4 +174,68 @@ test('relief: a fully covered need gets no suggestions', () => {
     [{ id: 's1', name: 'S', lat: 28.61, lon: 77.21 }],
   );
   assert.equal(out.length, 0);
+});
+
+test('forecast: IMD fog levels', () => {
+  assert.equal(fogLevel(30), 'very dense');
+  assert.equal(fogLevel(150), 'dense');
+  assert.equal(fogLevel(400), 'moderate');
+  assert.equal(fogLevel(800), 'shallow');
+  assert.equal(fogLevel(5000), 'none');
+});
+
+test('fog: dense fog forecast widens doubt when no fresh report exists', () => {
+  const base = {
+    first: { trainNo: 'A', from: 'X', to: 'Y', scheduledDep: t(0), scheduledArr: t(60) },
+    second: { trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(100), scheduledArr: t(200) },
+    transferMin: 10,
+  };
+  const clear = assessConnection(base, now);
+  const foggy = assessConnection({ ...base, fog: [{ place: 'Y', at: t(60), visibilityM: 120 }] }, now);
+  assert.equal(clear.level, 'safe'); // 30 spare, 15 doubt
+  assert.equal(foggy.uncertaintyMin, 35);
+  assert.equal(foggy.level, 'tight');
+  assert.match(foggy.message, /Dense fog forecast at Y/);
+  // A fresh delay report already reflects the fog.
+  const reported = assessConnection(
+    { ...base, first: { ...base.first, delayMin: 0, delayUpdatedAt: t(0) }, fog: [{ place: 'Y', at: t(60), visibilityM: 120 }] },
+    now,
+  );
+  assert.equal(reported.uncertaintyMin, 0);
+});
+
+test('forecast: nearest hour lookup', () => {
+  const s = [{ at: t(0), value: 1 }, { at: t(60), value: 2 }];
+  assert.equal(valueAt(s, t(50)), 2);
+  assert.equal(valueAt(s, t(300)), undefined);
+});
+
+test('forecast: bias factor is clamped', () => {
+  assert.equal(biasFactor(200, 100), 2);
+  assert.equal(biasFactor(900, 100), 3);
+  assert.equal(biasFactor(null, 100), 1);
+});
+
+test('forecast: best daytime windows, non-overlapping, cleanest first', () => {
+  // now = 06:00 UTC = 11:30 IST. Build 36 hourly points with a dip at 14:00-16:00 IST.
+  const series = Array.from({ length: 36 }, (_, i) => {
+    const at = new Date(Date.parse('2026-12-18T06:30:00Z') + i * 3_600_000).toISOString(); // 12:00 IST onwards
+    const h = new Date(Date.parse(at) + 5.5 * 3_600_000).getUTCHours();
+    return { at, value: h >= 14 && h < 16 ? 80 : 200 };
+  });
+  const w = bestWindows(series, { now, take: 2 });
+  assert.equal(w.length, 2);
+  assert.equal(w[0].pm25, 80);
+  const startIst = new Date(Date.parse(w[0].start) + 5.5 * 3_600_000).getUTCHours();
+  assert.equal(startIst, 14);
+  // No window may run past 7 PM IST.
+  for (const x of w) assert.ok(new Date(Date.parse(x.end) + 5.5 * 3_600_000).getUTCHours() <= 19);
+});
+
+test('forecast: built forecast applies station bias to next 24h', () => {
+  const series = Array.from({ length: 48 }, (_, i) => ({ at: t(i * 60), value: 100 }));
+  const f = buildAirForecast(series, 150, now);
+  assert.equal(f.factor, 1.5);
+  assert.equal(f.next24[0].value, 150);
+  assert.equal(f.next24.length, 24);
 });

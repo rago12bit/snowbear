@@ -1,5 +1,33 @@
 import { assessConnection, shouldAlert, type ConnectionInput, type Leg } from '../../../shared/fog';
+import { valueAt, type FogPoint } from '../../../shared/forecast';
 import { dataClient, listAll, must } from '../data-client';
+import { geocodeIndia, visibilityForecast } from '../open-meteo';
+
+const FOG_REFRESH_MS = 60 * 60_000;
+
+/**
+ * Forecast visibility at the origin around departure and at the interchange
+ * around (delayed) arrival. Returns [] when places can't be found or the
+ * forecast is unavailable; fog is a bonus signal, never a blocker.
+ */
+async function fogAlongFirstLeg(leg: Leg): Promise<FogPoint[]> {
+  const arrival = new Date(Date.parse(leg.scheduledArr) + (leg.delayMin ?? 0) * 60_000).toISOString();
+  const points: FogPoint[] = [];
+  for (const [place, at] of [
+    [leg.from, leg.scheduledDep],
+    [leg.to, arrival],
+  ] as const) {
+    try {
+      const where = await geocodeIndia(place);
+      if (!where) continue;
+      const vis = valueAt(await visibilityForecast(where.lat, where.lon), at);
+      if (vis !== undefined) points.push({ place, at, visibilityM: Math.round(vis) });
+    } catch (err) {
+      console.warn(`fog forecast unavailable for ${place}`, err);
+    }
+  }
+  return points;
+}
 
 interface LiveStatus {
   delayMin: number;
@@ -24,6 +52,8 @@ async function liveStatus(trainNo: string): Promise<LiveStatus | undefined> {
   }
 }
 
+const parseJson = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
+
 async function refresh(leg: Leg): Promise<Leg> {
   const live = await liveStatus(leg.trainNo);
   return live ? { ...leg, delayMin: live.delayMin, delayUpdatedAt: live.updatedAt } : leg;
@@ -44,9 +74,14 @@ export const handler = async (): Promise<boolean> => {
       continue;
     }
 
+    const first = await refresh(trip.first as Leg);
+    const stale = !trip.fogCheckedAt || now.getTime() - Date.parse(trip.fogCheckedAt) > FOG_REFRESH_MS;
+    const fog = stale ? await fogAlongFirstLeg(first) : ((parseJson(trip.fogForecast) as FogPoint[] | null) ?? []);
+
     const input: ConnectionInput = {
-      first: await refresh(trip.first as Leg),
+      first,
       second: await refresh(trip.second as Leg),
+      fog,
       transferMin: trip.transferMin,
       alternatives: (trip.alternatives ?? []).filter((a): a is NonNullable<typeof a> => !!a).map((a) => ({
         trainNo: a.trainNo,
@@ -64,6 +99,7 @@ export const handler = async (): Promise<boolean> => {
         lastLevel: result.level,
         lastMessage: result.message,
         checkedAt: now.toISOString(),
+        ...(stale ? { fogForecast: JSON.stringify(fog), fogCheckedAt: now.toISOString() } : {}),
       }),
       'update trip',
     );

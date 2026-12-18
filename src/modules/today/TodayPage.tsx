@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { assessConnection } from '../../../shared/fog';
+import type { AirForecast } from '../../../shared/forecast';
+import { toInput } from '../fog/tripInput';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { client, parseJson, type Model } from '../../lib/amplify';
 import type { PageProps, TabId } from '../../lib/nav';
@@ -26,20 +28,15 @@ export function TodayPage({ goTo }: PageProps) {
   }, []);
 
   const activeTrips = trips.filter((t) => t.active !== false);
-  const atRisk = activeTrips.filter((t) => {
-    const r = assessConnection({
-      first: { ...t.first, delayMin: t.first.delayMin ?? undefined, delayUpdatedAt: t.first.delayUpdatedAt ?? undefined },
-      second: { ...t.second, delayMin: t.second.delayMin ?? undefined, delayUpdatedAt: t.second.delayUpdatedAt ?? undefined },
-      transferMin: t.transferMin,
-    });
-    return r.level !== 'safe';
-  });
+  const atRisk = activeTrips.filter((t) => assessConnection(toInput(t)).level !== 'safe');
 
   const best = rankGrounds(
     grounds
       .map((g) => ({ g, assessment: parseJson<GroundAssessment>(g.latest) }))
       .filter((x): x is { g: Model<'Ground'>; assessment: GroundAssessment } => !!x.assessment),
   )[0];
+
+  const bestWindow = best ? parseJson<AirForecast>(best.g.forecast)?.windows[0] : undefined;
 
   const unread = alerts.filter((a) => !a.read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
@@ -52,6 +49,11 @@ export function TodayPage({ goTo }: PageProps) {
         </Tile>
         <Tile tab="air" goTo={goTo} label="Best ground now" value={best ? best.assessment.pm25 ?? '—' : '—'}>
           {best ? `${best.g.name} · ${best.assessment.category}` : 'Add a ground'}
+          {bestWindow && (
+            <div className="mt-1 text-xs text-muted">
+              Cleaner around {clockShort(bestWindow.start)} ({bestWindow.pm25})
+            </div>
+          )}
         </Tile>
         <Tile tab="kitchen" goTo={goTo} label="Recipes ready" value={recipes.filter((r) => r.status === 'READY').length}>
           {recipes.some((r) => r.status === 'TRANSCRIBING' || r.status === 'STRUCTURING') ? 'More on the way' : 'Add one'}
@@ -83,6 +85,12 @@ export function TodayPage({ goTo }: PageProps) {
     </>
   );
 }
+
+const clockShort = (iso: string) =>
+  new Date(iso)
+    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+    .replace(':00', '')
+    .toUpperCase();
 
 function Tile({ tab, goTo, label, value, children }: { tab: TabId; goTo: PageProps['goTo']; label: string; value: ReactNode; children: ReactNode }) {
   return (
