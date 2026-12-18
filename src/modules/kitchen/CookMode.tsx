@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, MessageCircle, Play, Volume2, X } fr
 import type { StructuredRecipe } from '../../../shared/recipe';
 import { mediaUrl } from '../../lib/amplify';
 import { Button, cx } from '../../lib/ui';
+import { useT } from '../../lib/i18n';
 
 /**
  * One step per screen, big enough to read from the stove. Screen 0 is the
@@ -19,13 +20,14 @@ export function CookMode({
   videoKey?: string | null;
   onClose: () => void;
 }) {
+  const t = useT();
   const [at, setAt] = useState(0);
   const [have, setHave] = useState<Set<number>>(new Set());
   const [src, setSrc] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const total = recipe.steps.length;
   const step = at > 0 ? recipe.steps[at - 1] : null;
-  const who = cook || 'the cook';
+  const who = cook || t('the cook', 'बनाने वाले');
 
   useEffect(() => {
     if (videoKey) void mediaUrl(videoKey).then(setSrc);
@@ -45,18 +47,25 @@ export function CookMode({
   }, [total, onClose]);
 
   const questions = [
-    ...recipe.ingredients.filter((i) => i.vague).map((i) => `How much ${i.item.toLowerCase()}${i.amount ? ` when you say "${i.amount}"` : ''}?`),
+    ...recipe.ingredients
+      .filter((i) => i.vague)
+      .map((i) =>
+        t(
+          `How much ${i.item.toLowerCase()}${i.amount ? ` when you say "${i.amount}"` : ''}?`,
+          `${i.item}${i.amount ? ` "${i.amount}"` : ''} मतलब कितना?`,
+        ),
+      ),
     ...recipe.steps.flatMap((s) =>
       s.askTheCook
         .filter((q) => !recipe.ingredients.some((i) => i.vague && i.amount === q))
-        .map((q) => `Step ${s.order}: what does "${q}" mean in cups or spoons?`),
+        .map((q) => t(`Step ${s.order}: what does "${q}" mean in cups or spoons?`, `स्टेप ${s.order}: "${q}" मतलब कितने कप या चम्मच?`)),
     ),
   ];
 
   const readAloud = () => {
     if (!step || !('speechSynthesis' in window)) return;
     speechSynthesis.cancel();
-    const text = [step.instruction, ...step.cues.map((c) => `Look for: ${c}`)].join('. ');
+    const text = [step.instruction, ...step.cues.map((c) => t(`Look for: ${c}`, `ध्यान दें: ${c}`))].join('. ');
     const u = new SpeechSynthesisUtterance(text);
     // Devanagari reads better with a Hindi voice.
     u.lang = /[ऀ-ॿ]/.test(text) ? 'hi-IN' : 'en-IN';
@@ -71,14 +80,14 @@ export function CookMode({
   };
 
   return (
-    <div role="dialog" aria-modal aria-label={`Cooking ${recipe.title}`} className="fixed inset-0 z-[1300] flex flex-col bg-paper">
+    <div role="dialog" aria-modal aria-label={t(`Cooking ${recipe.title}`, `${recipe.title} बना रहे हैं`)} className="fixed inset-0 z-[1300] flex flex-col bg-paper">
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <button onClick={onClose} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label="Close cook mode">
+        <button onClick={onClose} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label={t('Close cook mode', 'कुक मोड बंद करें')}>
           <X size={20} />
         </button>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{recipe.title}</p>
-          <p className="text-xs text-muted">{at === 0 ? 'Before you start' : `Step ${at} of ${total}`}</p>
+          <p className="text-xs text-muted">{at === 0 ? t('Before you start', 'शुरू करने से पहले') : t(`Step ${at} of ${total}`, `स्टेप ${at} / ${total}`)}</p>
         </div>
       </header>
 
@@ -94,8 +103,8 @@ export function CookMode({
 
         {at === 0 ? (
           <>
-            <h2 className="board text-[40px]">What you need</h2>
-            {recipe.servings && <p className="mt-1 text-muted">Serves {recipe.servings}</p>}
+            <h2 className="board text-[40px]">{t('What you need', 'क्या चाहिए')}</h2>
+            {recipe.servings && <p className="mt-1 text-muted">{t(`Serves ${recipe.servings}`, `${recipe.servings} लोगों के लिए`)}</p>}
             <ul className="mt-5 space-y-1">
               {recipe.ingredients.map((ing, i) => (
                 <li key={i}>
@@ -108,7 +117,7 @@ export function CookMode({
                     </span>
                     <span className={cx('flex-1 text-lg', have.has(i) && 'text-muted line-through')}>{ing.item}</span>
                     <span className={cx('text-right', ing.vague ? 'font-semibold text-sodium-ink' : 'text-muted')}>
-                      {ing.amount ?? 'ask'}
+                      {ing.amount ?? t('ask', 'पूछें')}
                     </span>
                   </button>
                 </li>
@@ -117,8 +126,10 @@ export function CookMode({
 
             {questions.length > 0 && (
               <section className="mt-8 rounded-2xl border border-sodium/40 bg-sodium/10 p-5">
-                <h3 className="text-lg font-semibold">Questions for {who}</h3>
-                <p className="mt-1 text-sm text-muted">The amounts said as "thoda sa" or "andaaz se". Ask before you start.</p>
+                <h3 className="text-lg font-semibold">{t(`Questions for ${who}`, `${who} से सवाल`)}</h3>
+                <p className="mt-1 text-sm text-muted">
+                  {t('The amounts said as "thoda sa" or "andaaz se". Ask before you start.', 'जो मात्रा "थोड़ा सा" या "अंदाज़ से" कही गई। शुरू करने से पहले पूछ लें।')}
+                </p>
                 <ul className="mt-3 list-disc space-y-1.5 pl-5">
                   {questions.map((q) => (
                     <li key={q}>{q}</li>
@@ -126,11 +137,13 @@ export function CookMode({
                 </ul>
                 <a
                   className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-[15px] font-semibold hover:border-fog"
-                  href={`https://wa.me/?text=${encodeURIComponent(`Making ${recipe.title} your way. A few questions:\n${questions.map((q) => `- ${q}`).join('\n')}`)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `${t(`Making ${recipe.title} your way. A few questions:`, `${recipe.title} आपके तरीक़े से बना रहे हैं। कुछ सवाल:`)}\n${questions.map((q) => `- ${q}`).join('\n')}`,
+                  )}`}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  <MessageCircle size={16} /> Send to {who}
+                  <MessageCircle size={16} /> {t(`Send to ${who}`, `${who} को भेजें`)}
                 </a>
               </section>
             )}
@@ -145,7 +158,7 @@ export function CookMode({
                 <div className="mt-6 flex gap-3 rounded-2xl bg-ink p-5 text-paper">
                   <Eye size={22} className="mt-0.5 shrink-0 text-sodium" />
                   <div>
-                    <p className="text-sm text-paper/70">Look for</p>
+                    <p className="text-sm text-paper/70">{t('Look for', 'ध्यान दें')}</p>
                     {step.cues.map((c) => (
                       <p key={c} className="mt-1 text-xl leading-snug">
                         {c}
@@ -157,7 +170,7 @@ export function CookMode({
 
               {step.askTheCook.length > 0 && (
                 <p className="mt-5 flex flex-wrap items-center gap-2 text-[15px]">
-                  <span className="text-muted">Ask {who} how much:</span>
+                  <span className="text-muted">{t(`Ask ${who} how much:`, `${who} से पूछें कितना:`)}</span>
                   {step.askTheCook.map((q) => (
                     <span key={q} className="rounded-full bg-sodium/15 px-3 py-1 font-semibold text-sodium-ink">
                       “{q}”
@@ -168,11 +181,11 @@ export function CookMode({
 
               <div className="mt-6 flex flex-wrap gap-2">
                 <Button variant="ghost" onClick={readAloud}>
-                  <Volume2 size={16} /> Read aloud
+                  <Volume2 size={16} /> {t('Read aloud', 'पढ़कर सुनाएँ')}
                 </Button>
                 {src && step.startSec != null && (
                   <Button variant="ghost" onClick={watch}>
-                    <Play size={16} /> Watch this step
+                    <Play size={16} /> {t('Watch this step', 'यह स्टेप देखें')}
                   </Button>
                 )}
               </div>
@@ -183,15 +196,15 @@ export function CookMode({
 
       <footer className="flex gap-3 border-t border-line px-4 py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
         <Button variant="ghost" className="min-h-12 flex-1" disabled={at === 0} onClick={() => setAt(at - 1)}>
-          <ArrowLeft size={18} /> Back
+          <ArrowLeft size={18} /> {t('Back', 'पीछे')}
         </Button>
         {at < total ? (
           <Button className="min-h-12 flex-[2]" onClick={() => setAt(at + 1)}>
-            {at === 0 ? 'Start cooking' : 'Next step'} <ArrowRight size={18} />
+            {at === 0 ? t('Start cooking', 'बनाना शुरू करें') : t('Next step', 'अगला स्टेप')} <ArrowRight size={18} />
           </Button>
         ) : (
           <Button className="min-h-12 flex-[2]" onClick={onClose}>
-            Done <Check size={18} />
+            {t('Done', 'हो गया')} <Check size={18} />
           </Button>
         )}
       </footer>

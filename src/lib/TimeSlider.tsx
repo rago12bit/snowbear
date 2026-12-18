@@ -1,13 +1,23 @@
 import { useEffect, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { cx } from './ui';
+import { useLang, type Lang } from './i18n';
 
 export const HOURS = 24;
 
-/** The clock time `offset` hours from `start`, in IST, e.g. "Sat 6 AM". */
-export function slotLabel(start: number, offset: number) {
+/** The clock time `offset` hours from `start`, in IST, e.g. "Sat 6 AM" or "शनि सुबह 6 बजे". */
+export function slotLabel(start: number, offset: number, lang: Lang = 'en') {
+  const d = new Date(start + offset * 3_600_000);
+  if (lang === 'hi') {
+    if (offset === 0) return 'अभी';
+    const ist = new Date(d.getTime() + 5.5 * 3_600_000);
+    const h = ist.getUTCHours();
+    const day = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'][ist.getUTCDay()];
+    const part = h < 4 ? 'रात' : h < 12 ? 'सुबह' : h < 17 ? 'दोपहर' : h < 20 ? 'शाम' : 'रात';
+    return `${day} ${part} ${((h + 11) % 12) + 1} बजे`;
+  }
   if (offset === 0) return 'Now';
-  return new Date(start + offset * 3_600_000)
+  return d
     .toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', hour12: true, timeZone: 'Asia/Kolkata' })
     .replace(',', '')
     .toUpperCase()
@@ -34,6 +44,7 @@ export function TimeSlider({
   /** Hours worth flagging on the track, e.g. when fog is thickest. */
   marks?: { at: number; color: string; label: string }[];
 }) {
+  const { lang, t } = useLang();
   const v = useRef(value);
   v.current = value;
 
@@ -56,14 +67,14 @@ export function TimeSlider({
       <button
         onClick={() => setPlaying(!playing)}
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-paper"
-        aria-label={playing ? 'Pause' : 'Play the next 24 hours'}
+        aria-label={playing ? t('Pause', 'रोकें') : t('Play the next 24 hours', 'अगले 24 घंटे चलाएँ')}
       >
         {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between text-sm">
-          <span className="board text-[20px]">{slotLabel(start, value)}</span>
-          <span className="text-xs text-muted">{value === 0 ? 'Drag to look ahead' : `+${value} h`}</span>
+          <span className="board text-[20px]">{slotLabel(start, value, lang)}</span>
+          <span className="text-xs text-muted">{value === 0 ? t('Drag to look ahead', 'आगे देखने के लिए खिसकाएँ') : t(`+${value} h`, `+${value} घंटे`)}</span>
         </div>
         <div className="relative mt-1.5">
           {/* marks sit under the track */}
@@ -83,8 +94,8 @@ export function TimeSlider({
             max={HOURS}
             step={1}
             value={value}
-            aria-label="Hours from now"
-            aria-valuetext={slotLabel(start, value)}
+            aria-label={t('Hours from now', 'अभी से घंटे')}
+            aria-valuetext={slotLabel(start, value, lang)}
             onChange={(e) => {
               setPlaying(false);
               onChange(Number(e.target.value));

@@ -30,6 +30,12 @@
   letter-spacing: -0.01em;
   line-height: 0.98;
   font-variant-numeric: tabular-nums;
+
+  /* Devanagari carries marks above the headline bar; give them room. */
+  &:lang(hi) {
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
 }
 
 html,

@@ -6,7 +6,8 @@ import { client, errorText, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Pin } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
-import { Board, Button, Empty, ErrorNote, Field, Input, ago, cx } from '../../lib/ui';
+import { Board, Button, Empty, ErrorNote, Field, Input, cx } from '../../lib/ui';
+import { BAND_HI, agoT, useT, type T } from '../../lib/i18n';
 import { BAND_COLOR, airVerdict, istClock, windowLabel } from './bands';
 
 type Ground = Model<'Ground'>;
@@ -23,6 +24,7 @@ const EMPTY: GroundAssessment = {
 };
 
 export function AirPage(_: PageProps) {
+  const t = useT();
   const [grounds, setGrounds] = useState<Ground[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function AirPage(_: PageProps) {
     id: ground.id,
     lat: ground.lat,
     lon: ground.lon,
-    label: `${ground.name}: ${assessment.pm25 ?? 'no reading'}`,
+    label: `${ground.name}: ${assessment.pm25 ?? t('no reading', 'रीडिंग नहीं')}`,
     color: BAND_COLOR[assessment.category],
     radius: i === 0 ? 11 : 8,
     glow: i === 0 && assessment.pm25 !== null,
@@ -64,7 +66,7 @@ export function AirPage(_: PageProps) {
   };
 
   const best = ranked[0];
-  const v = best ? airVerdict(best.assessment, best.forecast) : null;
+  const v = best ? airVerdict(best.assessment, best.forecast, t) : null;
 
   return (
     <MapSheet
@@ -74,30 +76,32 @@ export function AirPage(_: PageProps) {
       overlay={
         <Headline tone={v ? (v.tone === 'safe' ? 'go' : v.tone === 'missed' ? 'stop' : 'sodium') : undefined}>
           {adding ? (
-            'Tap the map where the ground is.'
+            t('Tap the map where the ground is.', 'मैप पर वहाँ टैप करें जहाँ ग्राउंड है।')
           ) : best && v ? (
             <>
-              {v.title} <span className="text-muted">at {best.ground.name}</span>
+              {v.title} <span className="text-muted">{t(`at ${best.ground.name}`, `· ${best.ground.name}`)}</span>
             </>
           ) : (
-            'Add the grounds you play at.'
+            t('Add the grounds you play at.', 'जहाँ आप खेलते हैं, वे ग्राउंड जोड़ें।')
           )}
         </Headline>
       }
     >
       <div className="flex items-center justify-between gap-3">
-        <h1 className="board text-3xl">Clear Air</h1>
+        <h1 className="board text-3xl">{t('Clear Air', 'साफ़ हवा')}</h1>
         <Button variant="ghost" onClick={refresh} disabled={refreshing || grounds.length === 0}>
           <RefreshCw size={16} className={cx(refreshing && 'animate-spin')} />
-          {refreshing ? 'Refreshing' : 'Refresh'}
+          {refreshing ? t('Refreshing', 'रिफ़्रेश हो रहा है') : t('Refresh', 'रिफ़्रेश')}
         </Button>
       </div>
-      <p className="mt-1.5 text-[15px] text-muted">Where and when to play through a smog spell.</p>
+      <p className="mt-1.5 text-[15px] text-muted">{t('Where and when to play through a smog spell.', 'धुंध के दिनों में कहाँ और कब खेलें।')}</p>
       <ErrorNote message={note} />
 
       {best && v && (
         <div className="mt-5">
-          <p className="mb-2 text-sm text-muted">Best pick: {best.ground.name}</p>
+          <p className="mb-2 text-sm text-muted">
+            {t('Best pick', 'सबसे अच्छा')}: {best.ground.name}
+          </p>
           <Board tone={v.tone} sub={v.sub}>
             {v.title}
           </Board>
@@ -105,7 +109,7 @@ export function AirPage(_: PageProps) {
       )}
 
       <div className="mt-6 space-y-3">
-        {ranked.length === 0 && !adding && <Empty>No grounds yet. Add the places you play.</Empty>}
+        {ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
         {ranked.map((r, i) => (
           <GroundCard key={r.ground.id} r={r} best={i === 0} />
         ))}
@@ -123,32 +127,38 @@ export function AirPage(_: PageProps) {
           />
         ) : (
           <Button variant="ghost" className="w-full" onClick={() => setAdding(true)}>
-            <Plus size={16} /> Add a ground
+            <Plus size={16} /> {t('Add a ground', 'ग्राउंड जोड़ें')}
           </Button>
         )}
       </div>
 
       <p className="mt-8 text-xs text-muted">
-        Forecasts from{' '}
+        {t('Forecasts from', 'पूर्वानुमान')}{' '}
         <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">
           Open-Meteo.com
         </a>{' '}
-        (CAMS model, CC BY 4.0), corrected to nearby OpenAQ stations when they are close and fresh. Bands follow India's National AQI for
-        PM2.5.
+        {t(
+          "(CAMS model, CC BY 4.0), corrected to nearby OpenAQ stations when they are close and fresh. Bands follow India's National AQI for PM2.5.",
+          '(CAMS मॉडल, CC BY 4.0), पास के OpenAQ स्टेशन नज़दीक और ताज़ा हों तो उनसे सुधारा गया। स्तर भारत के राष्ट्रीय AQI (PM2.5) के अनुसार।',
+        )}
       </p>
     </MapSheet>
   );
 }
 
-function sourceLine(a: GroundAssessment, f: AirForecast | null) {
+function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
   if (a.stationsUsed > 0 && a.nearestKm !== null) {
-    return `${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm.toFixed(1)} km, ${a.freshestAgeMin} min old`;
+    return t(
+      `${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm.toFixed(1)} km, ${a.freshestAgeMin} min old`,
+      `${a.stationsUsed} स्टेशन, सबसे पास ${a.nearestKm.toFixed(1)} किमी, ${a.freshestAgeMin} मिनट पुराना`,
+    );
   }
-  if (a.pm25 !== null) return f ? 'Forecast model estimate; no station close enough' : a.note;
-  return a.note;
+  if (a.pm25 !== null && f) return t('Forecast model estimate; no station close enough', 'पूर्वानुमान मॉडल का अनुमान; कोई स्टेशन पास नहीं');
+  return t(a.note, a.pm25 === null ? 'पहली रीडिंग का इंतज़ार है।' : 'पास का कोई ताज़ा स्टेशन नहीं।');
 }
 
 function GroundCard({ r, best }: { r: Ranked; best: boolean }) {
+  const t = useT();
   const { ground, assessment: a, forecast: f } = r;
   const color = BAND_COLOR[a.category];
   return (
@@ -159,12 +169,12 @@ function GroundCard({ r, best }: { r: Ranked; best: boolean }) {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="truncate text-[17px] font-semibold">{ground.name}</h3>
-              <p className="mt-0.5 text-xs text-muted">{sourceLine(a, f)}</p>
+              <p className="mt-0.5 text-xs text-muted">{sourceLine(a, f, t)}</p>
             </div>
             <div className="shrink-0 text-right">
               <p className="board text-[34px]">{a.pm25 ?? '—'}</p>
               <p className="mt-1 text-xs font-medium" style={{ color: a.category === 'unknown' ? undefined : color }}>
-                {a.category === 'unknown' ? 'no reading' : a.category}
+                {a.category === 'unknown' ? t('no reading', 'रीडिंग नहीं') : t(a.category, BAND_HI[a.category])}
               </p>
             </div>
           </div>
@@ -174,12 +184,14 @@ function GroundCard({ r, best }: { r: Ranked; best: boolean }) {
               {f.windows.map((w) => (
                 <span key={w.start} className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-xs">
                   <span className="h-2 w-2 rounded-full" style={{ background: BAND_COLOR[categorise(w.pm25)] }} />
-                  {windowLabel(w.start, w.end)}, about {w.pm25}
+                  {windowLabel(w.start, w.end, t)}, {t(`about ${w.pm25}`, `लगभग ${w.pm25}`)}
                 </span>
               ))}
             </div>
           )}
-          <p className="mt-3 text-xs text-muted">Updated {ago(ground.latestAt)}</p>
+          <p className="mt-3 text-xs text-muted">
+            {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
+          </p>
         </div>
       </div>
     </article>
@@ -188,6 +200,7 @@ function GroundCard({ r, best }: { r: Ranked; best: boolean }) {
 
 /** Next 24 hours as bars: height and colour follow forecast PM2.5. */
 function ForecastStrip({ forecast }: { forecast: AirForecast }) {
+  const t = useT();
   // Scale to the day's own range so the shape of the day shows.
   const vals = forecast.next24.map((h) => h.value);
   const max = Math.max(...vals, 1);
@@ -196,7 +209,7 @@ function ForecastStrip({ forecast }: { forecast: AirForecast }) {
   const ticks = [0, 6, 12, 18].filter((i) => forecast.next24[i]);
   return (
     <div className="mt-4">
-      <div className="flex h-14 items-end gap-[2px]" role="img" aria-label="PM2.5 forecast for the next 24 hours">
+      <div className="flex h-14 items-end gap-[2px]" role="img" aria-label={t('PM2.5 forecast for the next 24 hours', 'अगले 24 घंटे का PM2.5 पूर्वानुमान')}>
         {forecast.next24.map((h) => (
           <div
             key={h.at}
@@ -209,7 +222,7 @@ function ForecastStrip({ forecast }: { forecast: AirForecast }) {
       <div className="relative mt-1 h-4 text-[11px] text-muted">
         {ticks.map((i) => (
           <span key={i} className="absolute" style={{ left: `${(i / forecast.next24.length) * 100}%` }}>
-            {i === 0 ? 'Now' : istClock(forecast.next24[i].at)}
+            {i === 0 ? t('Now', 'अभी') : istClock(forecast.next24[i].at)}
           </span>
         ))}
       </div>
@@ -229,9 +242,10 @@ function NewGround({
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const t = useT();
 
   const useMine = () => {
-    if (!navigator.geolocation) return setError('This browser cannot share its location.');
+    if (!navigator.geolocation) return setError(t('This browser cannot share its location.', 'यह ब्राउज़र आपकी लोकेशन नहीं बता सकता।'));
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (p) => {
@@ -240,7 +254,7 @@ function NewGround({
       },
       () => {
         setLocating(false);
-        setError('Location permission was denied. Tap the map instead.');
+        setError(t('Location permission was denied. Tap the map instead.', 'लोकेशन की अनुमति नहीं मिली। मैप पर टैप करें।'));
       },
       { timeout: 10_000 },
     );
@@ -248,7 +262,7 @@ function NewGround({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!picked) return setError('Tap the map, or use your location, to place the ground.');
+    if (!picked) return setError(t('Tap the map, or use your location, to place the ground.', 'ग्राउंड रखने के लिए मैप पर टैप करें या अपनी लोकेशन इस्तेमाल करें।'));
     const { errors } = await client.models.Ground.create({ name, lat: picked.lat, lon: picked.lon });
     setError(errors ? errorText(errors) : null);
     if (!errors) {
@@ -260,24 +274,26 @@ function NewGround({
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl border border-line bg-card p-4">
       <div className="flex items-center justify-between">
-        <h2 className="board text-2xl">New ground</h2>
-        <button type="button" onClick={onDone} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label="Close">
+        <h2 className="board text-2xl">{t('New ground', 'नया ग्राउंड')}</h2>
+        <button type="button" onClick={onDone} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label={t('Close', 'बंद करें')}>
           <X size={18} />
         </button>
       </div>
       <p className="flex items-center gap-2 text-sm">
         <MapPin size={16} className={picked ? 'text-go' : 'text-muted'} />
-        {picked ? `Placed at ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}` : 'Tap the map where the ground is.'}
+        {picked
+          ? t(`Placed at ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}`, `यहाँ रखा: ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}`)
+          : t('Tap the map where the ground is.', 'मैप पर वहाँ टैप करें जहाँ ग्राउंड है।')}
       </p>
       <Button type="button" variant="ghost" onClick={useMine} disabled={locating}>
-        <LocateFixed size={16} /> {locating ? 'Finding you' : "I'm at the ground"}
+        <LocateFixed size={16} /> {locating ? t('Finding you', 'लोकेशन ढूँढ रहे हैं') : t("I'm at the ground", 'मैं ग्राउंड पर हूँ')}
       </Button>
-      <Field label="Name">
-        <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="North campus ground" />
+      <Field label={t('Name', 'नाम')}>
+        <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder={t('North campus ground', 'नॉर्थ कैंपस ग्राउंड')} />
       </Field>
       <ErrorNote message={error} />
       <Button type="submit" className="w-full">
-        Save ground
+        {t('Save ground', 'ग्राउंड सेव करें')}
       </Button>
     </form>
   );

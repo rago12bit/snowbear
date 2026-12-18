@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from './ui';
+import { useT } from './i18n';
 
 export function useIsDesktop() {
   const query = '(min-width: 1024px)';
@@ -43,6 +44,7 @@ export function MapSheet({
   initial?: Snap;
 }) {
   const desktop = useIsDesktop();
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const [boxH, setBoxH] = useState(600);
   const [snap, setSnap] = useState<Snap>(initial);
@@ -115,7 +117,7 @@ export function MapSheet({
         style={{ height }}
       >
         <button
-          aria-label={`Panel ${snap}; tap to resize`}
+          aria-label={t(`Panel ${snap}; tap to resize`, 'पैनल; आकार बदलने के लिए टैप करें')}
           className="flex h-7 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
           onPointerDown={onDown}
           onPointerMove={onMove}

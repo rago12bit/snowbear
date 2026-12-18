@@ -7,18 +7,20 @@ import { Screen } from '../../lib/layout';
 import type { PageProps } from '../../lib/nav';
 import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, Signal, TextArea, cx, type Tone } from '../../lib/ui';
 import { CookMode } from './CookMode';
+import { useT } from '../../lib/i18n';
 
 type Recipe = Model<'Recipe'>;
 
-const STATUS: Record<string, { text: string; tone: Tone }> = {
-  UPLOADING: { text: 'Uploading', tone: 'neutral' },
-  TRANSCRIBING: { text: 'Listening to the recording', tone: 'tight' },
-  STRUCTURING: { text: 'Writing it up', tone: 'tight' },
-  READY: { text: 'Ready to cook', tone: 'safe' },
-  FAILED: { text: 'Could not finish', tone: 'missed' },
+const STATUS: Record<string, { text: string; hi: string; tone: Tone }> = {
+  UPLOADING: { text: 'Uploading', hi: 'अपलोड हो रहा है', tone: 'neutral' },
+  TRANSCRIBING: { text: 'Listening to the recording', hi: 'रिकॉर्डिंग सुनी जा रही है', tone: 'tight' },
+  STRUCTURING: { text: 'Writing it up', hi: 'लिखा जा रहा है', tone: 'tight' },
+  READY: { text: 'Ready to cook', hi: 'बनाने के लिए तैयार', tone: 'safe' },
+  FAILED: { text: 'Could not finish', hi: 'पूरा नहीं हो सका', tone: 'missed' },
 };
 
 export function KitchenPage(_: PageProps) {
+  const t = useT();
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [cooking, setCooking] = useState<Recipe | null>(null);
 
@@ -33,12 +35,15 @@ export function KitchenPage(_: PageProps) {
   return (
     <Screen>
       <PageHeader
-        title="Kitchen"
-        lede="Record someone cooking and talking you through it. Get steps a first-timer can follow, with the cues that matter and every “thoda sa” flagged so you know what to ask."
+        title={t('Kitchen', 'रसोई')}
+        lede={t(
+          'Record someone cooking and talking you through it. Get steps a first-timer can follow, with the cues that matter and every “thoda sa” flagged so you know what to ask.',
+          'किसी को खाना बनाते और समझाते हुए रिकॉर्ड करें। ऐसे स्टेप पाएँ जो पहली बार बनाने वाला भी समझ ले, ज़रूरी संकेतों के साथ, और हर “थोड़ा सा” पर निशान ताकि आप पूछ सकें।',
+        )}
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="space-y-3">
-          {sorted.length === 0 && <Empty>No recipes yet. Upload a cooking video, or type or speak one, to start.</Empty>}
+          {sorted.length === 0 && <Empty>{t('No recipes yet. Upload a cooking video, or type or speak one, to start.', 'अभी कोई रेसिपी नहीं। शुरू करने के लिए खाना बनाने का वीडियो अपलोड करें, या लिखें या बोलें।')}</Empty>}
           {sorted.map((r) => (
             <RecipeCard key={r.id} recipe={r} onCook={() => setCooking(r)} />
           ))}
@@ -51,6 +56,7 @@ export function KitchenPage(_: PageProps) {
 }
 
 function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) {
+  const t = useT();
   const status = STATUS[recipe.status ?? 'UPLOADING'];
   const data = parseJson<StructuredRecipe>(recipe.recipe);
   const asks = data ? data.ingredients.filter((i) => i.vague).length + data.steps.reduce((n, s) => n + s.askTheCook.length, 0) : 0;
@@ -66,20 +72,20 @@ function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) 
         <div className="min-w-0 flex-1">
           <h3 className="board text-[26px]">{data?.title || recipe.title}</h3>
           <p className="mt-1 text-sm text-muted">
-            {status.text}
-            {recipe.cook ? `, as ${recipe.cook} makes it` : ''}
+            {t(status.text, status.hi)}
+            {recipe.cook ? t(`, as ${recipe.cook} makes it`, `, ${recipe.cook} के तरीक़े से`) : ''}
           </p>
           {data && (
             <p className="mt-2 text-sm">
-              {data.steps.length} steps, {data.ingredients.length} ingredients
-              {asks > 0 && <span className="font-semibold text-sodium-ink">, {asks} things to ask</span>}
-              {data.method === 'rules' && <span className="text-muted">. Written up without AI</span>}
+              {t(`${data.steps.length} steps, ${data.ingredients.length} ingredients`, `${data.steps.length} स्टेप, ${data.ingredients.length} सामग्री`)}
+              {asks > 0 && <span className="font-semibold text-sodium-ink">, {t(`${asks} things to ask`, `${asks} बातें पूछनी हैं`)}</span>}
+              {data.method === 'rules' && <span className="text-muted">. {t('Written up without AI', 'AI के बिना लिखा गया')}</span>}
             </p>
           )}
         </div>
         {recipe.status === 'READY' && data && (
           <Button onClick={onCook} className="shrink-0">
-            <ChefHat size={16} /> Cook
+            <ChefHat size={16} /> {t('Cook', 'बनाएँ')}
           </Button>
         )}
       </div>
@@ -91,13 +97,13 @@ function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) 
       )}
       {stale && (
         <div className="mt-3">
-          <p className="text-sm text-muted">This is taking longer than usual.</p>
+          <p className="text-sm text-muted">{t('This is taking longer than usual.', 'इसमें सामान्य से ज़्यादा समय लग रहा है।')}</p>
           <RetryWithWords recipeId={recipe.id} />
         </div>
       )}
       {recipe.transcript && (
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer text-muted">What was said</summary>
+          <summary className="cursor-pointer text-muted">{t('What was said', 'क्या कहा गया')}</summary>
           <p className="mt-2 whitespace-pre-wrap">{recipe.transcript}</p>
         </details>
       )}
@@ -106,12 +112,13 @@ function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) 
 }
 
 const LANGS = [
-  { code: 'hi-IN', label: 'Hindi' },
-  { code: 'en-IN', label: 'English (India)' },
+  { code: 'hi-IN', label: 'Hindi', hi: 'हिंदी' },
+  { code: 'en-IN', label: 'English (India)', hi: 'अंग्रेज़ी (भारत)' },
 ];
 
 /** A text box for what the cook said, with optional live dictation. */
 function WordsBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const t = useT();
   const [lang, setLang] = useState('hi-IN');
   const latest = useRef(value);
   latest.current = value;
@@ -122,7 +129,7 @@ function WordsBox({ value, onChange }: { value: string; onChange: (v: string) =>
 
   return (
     <div className="space-y-2 text-sm">
-      <span className="block font-medium">What the cook says</span>
+      <span className="block font-medium">{t('What the cook says', 'बनाने वाला क्या कहता है')}</span>
       <TextArea
         value={value + (dictation.interim ? ` ${dictation.interim}` : '')}
         onChange={(e) => onChange(e.target.value)}
@@ -134,7 +141,7 @@ function WordsBox({ value, onChange }: { value: string; onChange: (v: string) =>
           <Select value={lang} onChange={(e) => setLang(e.target.value)} disabled={dictation.listening} className="w-auto">
             {LANGS.map((l) => (
               <option key={l.code} value={l.code}>
-                {l.label}
+                {t(l.label, l.hi)}
               </option>
             ))}
           </Select>
@@ -143,12 +150,14 @@ function WordsBox({ value, onChange }: { value: string; onChange: (v: string) =>
             variant={dictation.listening ? 'danger' : 'ghost'}
             onClick={() => (dictation.listening ? dictation.stop() : dictation.start(lang))}
           >
-            {dictation.listening ? 'Stop dictating' : 'Dictate'}
+            {dictation.listening ? t('Stop dictating', 'बोलना बंद करें') : t('Dictate', 'बोलकर लिखें')}
           </Button>
-          {dictation.listening && <span className="text-xs text-stop">Listening…</span>}
+          {dictation.listening && <span className="text-xs text-stop">{t('Listening…', 'सुन रहे हैं…')}</span>}
         </div>
       ) : (
-        <span className="block text-xs text-muted">Type or paste it. Dictation works in Chrome, Edge and Safari.</span>
+        <span className="block text-xs text-muted">
+          {t('Type or paste it. Dictation works in Chrome, Edge and Safari.', 'लिखें या पेस्ट करें। बोलकर लिखना Chrome, Edge और Safari में चलता है।')}
+        </span>
       )}
       <ErrorNote message={dictation.error} />
     </div>
@@ -157,6 +166,7 @@ function WordsBox({ value, onChange }: { value: string; onChange: (v: string) =>
 
 /** For a recipe whose recording couldn't be transcribed: supply the words instead. */
 function RetryWithWords({ recipeId }: { recipeId: string }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
@@ -165,7 +175,7 @@ function RetryWithWords({ recipeId }: { recipeId: string }) {
   if (!open) {
     return (
       <button className="mt-2 text-sm underline" onClick={() => setOpen(true)}>
-        Type or speak what was said instead
+        {t('Type or speak what was said instead', 'इसकी जगह जो कहा गया वो लिखें या बोलें')}
       </button>
     );
   }
@@ -181,13 +191,14 @@ function RetryWithWords({ recipeId }: { recipeId: string }) {
       <WordsBox value={words} onChange={setWords} />
       <ErrorNote message={error} />
       <Button onClick={submit} disabled={!words.trim() || busy}>
-        {busy ? 'Sending…' : 'Write up the recipe'}
+        {busy ? t('Sending…', 'भेज रहे हैं…') : t('Write up the recipe', 'रेसिपी लिखें')}
       </Button>
     </div>
   );
 }
 
 function AddRecipe() {
+  const t = useT();
   const [mode, setMode] = useState<'record' | 'words'>('record');
   const [title, setTitle] = useState('');
   const [cook, setCook] = useState('');
@@ -253,12 +264,12 @@ function AddRecipe() {
 
   return (
     <Card className="h-fit">
-      <h2 className="board text-lg">Add a recipe</h2>
+      <h2 className="board text-lg">{t('Add a recipe', 'रेसिपी जोड़ें')}</h2>
       <div className="mt-3 grid grid-cols-2 rounded-lg border border-line p-0.5 text-sm" role="tablist">
         {(
           [
-            ['record', 'Upload a recording'],
-            ['words', 'Type or speak it'],
+            ['record', t('Upload a recording', 'रिकॉर्डिंग अपलोड करें')],
+            ['words', t('Type or speak it', 'लिखें या बोलें')],
           ] as const
         ).map(([m, label]) => (
           <button
@@ -274,14 +285,17 @@ function AddRecipe() {
         ))}
       </div>
       <form onSubmit={submit} className="mt-3 space-y-3">
-        <Field label="Dish">
-          <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Gajar ka halwa" />
+        <Field label={t('Dish', 'व्यंजन')}>
+          <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('Gajar ka halwa', 'गाजर का हलवा')} />
         </Field>
-        <Field label="Who's cooking (optional)">
-          <Input value={cook} onChange={(e) => setCook(e.target.value)} placeholder="Dadi" />
+        <Field label={t("Who's cooking (optional)", 'कौन बना रहा है (ज़रूरी नहीं)')}>
+          <Input value={cook} onChange={(e) => setCook(e.target.value)} placeholder={t('Dadi', 'दादी')} />
         </Field>
         {mode === 'record' ? (
-          <Field label="Video or audio" hint="MP4, M4A, MP3, WAV or WebM. Hindi, English or both.">
+          <Field
+            label={t('Video or audio', 'वीडियो या ऑडियो')}
+            hint={t('MP4, M4A, MP3, WAV or WebM. Hindi, English or both.', 'MP4, M4A, MP3, WAV या WebM। हिंदी, अंग्रेज़ी या दोनों।')}
+          >
             <input
               type="file"
               accept=".mp4,.m4a,.mp3,.wav,.webm,video/mp4,audio/*"
@@ -295,12 +309,12 @@ function AddRecipe() {
         <ErrorNote message={error} />
         <Button type="submit" disabled={!ready || busy} className="w-full">
           {progress !== null
-            ? `Uploading ${progress}%`
+            ? t(`Uploading ${progress}%`, `अपलोड हो रहा है ${progress}%`)
             : busy
-              ? 'Sending…'
+              ? t('Sending…', 'भेज रहे हैं…')
               : mode === 'record'
-                ? 'Upload and transcribe'
-                : 'Write up the recipe'}
+                ? t('Upload and transcribe', 'अपलोड करें और लिखवाएँ')
+                : t('Write up the recipe', 'रेसिपी लिखें')}
         </Button>
       </form>
     </Card>
