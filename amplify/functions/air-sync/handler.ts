@@ -4,9 +4,12 @@ import { dataClient, listAll } from '../data-client';
 const API = 'https://api.openaq.org/v3';
 const PM25 = 2; // OpenAQ parameter id for PM2.5
 
+// Pasted secrets can carry a trailing newline.
+const apiKey = () => (process.env.OPENAQ_API_KEY ?? '').trim();
+
 async function openaq<T>(path: string): Promise<T> {
   const res = await fetch(`${API}${path}`, {
-    headers: { 'X-API-Key': process.env.OPENAQ_API_KEY ?? '' },
+    headers: { 'X-API-Key': apiKey() },
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`OpenAQ ${res.status} on ${path}`);
@@ -55,7 +58,9 @@ const hoursFor = (sensorId: number) => {
 
 // Runs on a schedule, and on demand from the app's refreshAir query.
 export const handler = async (): Promise<boolean> => {
-  if (!process.env.OPENAQ_API_KEY) {
+  // 'not-set' is the placeholder stored until a real key is added.
+  const key = apiKey();
+  if (!key || key === 'not-set') {
     console.warn('OPENAQ_API_KEY not set; skipping air sync');
     return false;
   }
