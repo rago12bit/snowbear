@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
@@ -121,6 +122,22 @@ function placeTags(map: LeafletMap, movers: Mover[], pins: Pin[], last: Map<stri
     boxes.push(box(best));
   }
   return out;
+}
+
+/** Something drawn in a corner of the map, such as a colour key, riding above the phone sheet with the map's own credit. */
+function Corner({ children }: { children: ReactNode }) {
+  const map = useMap();
+  const [box] = useState(() => {
+    const el = document.createElement('div');
+    el.className = 'leaflet-control';
+    return el;
+  });
+  useEffect(() => {
+    const corner = (map as unknown as { _controlCorners: Record<string, HTMLElement> })._controlCorners.bottomleft;
+    corner.appendChild(box);
+    return () => box.remove();
+  }, [map, box]);
+  return createPortal(children, box);
 }
 
 /** Train tags and air badges, re-placed when the zoom changes. */
@@ -456,7 +473,10 @@ export function MapView({
   movers = [],
   wind,
   focus,
+  legend,
 }: {
+  /** A key to the colours, in the bottom-left corner. */
+  legend?: ReactNode;
   /** A place to glide to, such as the one just chosen. */
   focus?: [number, number] | null;
   pins: Pin[];
@@ -494,6 +514,7 @@ export function MapView({
       </Pane>
       <StaticLayers pins={pins} lines={lines} />
       <Movers movers={movers} pins={pins} />
+      {legend && <Corner>{legend}</Corner>}
       {picked && <PickPin at={picked} onMove={(p) => onPick?.(p)} />}
     </MapContainer>
   );
