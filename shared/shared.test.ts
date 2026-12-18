@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessConnection, shouldAlert, staleness } from './fog.ts';
+import { assessConnection, shouldAlert, staleness, transferDoubt } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
 import { remainingNeed, suggestPickups } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt, valueAtSmooth } from './forecast.ts';
@@ -278,4 +278,52 @@ test('clothes dropped at the shelter count toward its request', () => {
     { id: 'b3', pointId: 'p1', kind: 'blanket' as const, quantity: 5, status: 'DELIVERED' as const, needId: 'n1' },
   ];
   assert.equal(remaining(need, bundles), 5);
+});
+
+test('fog: a platform change takes a range of time, longer at big junctions', () => {
+  assert.equal(transferDoubt('Agra Fort', 10), 4);
+  assert.equal(transferDoubt('Kanpur Central', 10), 9);
+  assert.equal(transferDoubt('Mathura Jn', 40), 17);
+  assert.equal(transferDoubt('Agra Fort', 2), 3);
+});
+
+test('fog: a fresh report with room to spare can still be tight at a big junction', () => {
+  const leg = (dep: number, arr: number, from: string, to: string) => ({ trainNo: '1', from, to, scheduledDep: t(dep), scheduledArr: t(arr), delayMin: 0, delayUpdatedAt: t(0) });
+  const small = assessConnection({ first: leg(-60, 60, 'A', 'Agra Fort'), second: leg(100, 200, 'Agra Fort', 'B'), transferMin: 20 }, now);
+  const big = assessConnection({ first: leg(-60, 60, 'A', 'Kanpur Central'), second: leg(100, 200, 'Kanpur Central', 'B'), transferMin: 20 }, now);
+  assert.equal(small.bufferMin, 20);
+  assert.equal(small.level, 'safe');
+  assert.equal(big.level, 'tight');
+  assert.equal(big.transferDoubtMin, 13);
+});
+
+import { checkPickup, rerouteOptions } from './relief.ts';
+
+test('relief: a pickup learns when its request is withdrawn or covered on the way', () => {
+  const mine = { id: 'b1', pointId: 'p1', kind: 'blanket' as const, quantity: 10, status: 'CLAIMED' as const, needId: 'n1' };
+  const need = { id: 'n1', shelterId: 's1', kind: 'blanket' as const, quantity: 10, fulfilled: 0 };
+  assert.deepEqual(checkPickup(mine, [need], [mine]), { state: 'open' });
+  assert.deepEqual(checkPickup(mine, [], [mine]), { state: 'withdrawn' });
+  const handedIn = { id: 'b2', pointId: 's1', kind: 'blanket' as const, quantity: 10, status: 'DELIVERED' as const, needId: 'n1' };
+  assert.deepEqual(checkPickup(mine, [need], [mine, handedIn]), { state: 'covered' });
+  const some = { ...handedIn, quantity: 6 };
+  assert.deepEqual(checkPickup(mine, [need], [mine, some]), { state: 'partly', stillNeeded: 4 });
+});
+
+test('relief: a load can be sent on to the nearest other shelter asking for it', () => {
+  const mine = { id: 'b1', pointId: 'p1', kind: 'blanket' as const, quantity: 10, status: 'CLAIMED' as const, needId: 'n1' };
+  const needs = [
+    { id: 'n1', shelterId: 's1', kind: 'blanket' as const, quantity: 10, fulfilled: 10 },
+    { id: 'n2', shelterId: 's2', kind: 'blanket' as const, quantity: 20, fulfilled: 0 },
+    { id: 'n3', shelterId: 's3', kind: 'blanket' as const, quantity: 5, fulfilled: 0 },
+    { id: 'n4', shelterId: 's4', kind: 'jacket' as const, quantity: 5, fulfilled: 0 },
+  ];
+  const shelters = [
+    { id: 's1', name: 'One', lat: 28.6, lon: 77.2 },
+    { id: 's2', name: 'Two', lat: 28.7, lon: 77.2 },
+    { id: 's3', name: 'Three', lat: 28.61, lon: 77.2 },
+    { id: 's4', name: 'Four', lat: 28.6, lon: 77.21 },
+  ];
+  const options = rerouteOptions(mine, needs, [mine], shelters, shelters[0]);
+  assert.deepEqual(options.map((o) => [o.needId, o.stillNeeded]), [['n3', 5], ['n2', 20]]);
 });

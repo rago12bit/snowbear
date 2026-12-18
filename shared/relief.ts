@@ -99,3 +99,48 @@ export function suggestPickups(
   }
   return out;
 }
+
+/** What has become of the request a claimed pickup is heading to. */
+export type PickupCheck =
+  | { state: 'open' }
+  | { state: 'withdrawn' }
+  | { state: 'covered' }
+  | { state: 'partly'; stillNeeded: number };
+
+/**
+ * A request can change after a volunteer sets off: the shelter withdraws it, or
+ * other donors cover it. Like a commitment against a request in Sahana Eden's
+ * relief requests, a pickup is checked against what the request still needs
+ * without counting the pickup itself.
+ */
+export function checkPickup(bundle: Bundle, needs: Need[], bundles: Bundle[]): PickupCheck {
+  if (!bundle.needId) return { state: 'open' };
+  const need = needs.find((n) => n.id === bundle.needId);
+  if (!need) return { state: 'withdrawn' };
+  const left = remainingNeed(
+    need,
+    bundles.filter((b) => b.id !== bundle.id),
+  );
+  if (left <= 0) return { state: 'covered' };
+  if (left < bundle.quantity) return { state: 'partly', stillNeeded: left };
+  return { state: 'open' };
+}
+
+export interface Reroute {
+  needId: string;
+  shelter: Place;
+  stillNeeded: number;
+  distanceKm: number;
+}
+
+/** Other open requests for the same kind of clothes, nearest to `from` first. */
+export function rerouteOptions(bundle: Bundle, needs: Need[], bundles: Bundle[], shelters: Place[], from: { lat: number; lon: number }, limit = 3): Reroute[] {
+  const byId = new Map(shelters.map((s) => [s.id, s]));
+  return needs
+    .filter((n) => n.kind === bundle.kind && n.id !== bundle.needId)
+    .map((n) => ({ n, shelter: byId.get(n.shelterId), stillNeeded: remainingNeed(n, bundles) }))
+    .filter((x): x is { n: Need; shelter: Place; stillNeeded: number } => !!x.shelter && x.stillNeeded > 0)
+    .map(({ n, shelter, stillNeeded }) => ({ needId: n.id, shelter, stillNeeded, distanceKm: Math.round(haversineKm(from, shelter) * 10) / 10 }))
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, limit);
+}

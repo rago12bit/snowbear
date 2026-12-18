@@ -244,7 +244,7 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
   if (live.level === 'tight')
     return {
       title: t('Tight change', 'बदलने का समय कम'),
-      sub: t(`About ${spare} min to spare at ${to}, give or take ${live.uncertaintyMin}`, `${to} पर लगभग ${spare} मिनट बचेंगे, ±${live.uncertaintyMin}`),
+      sub: t(`About ${spare} min to spare at ${to}, give or take ${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`, `${to} पर लगभग ${spare} मिनट बचेंगे, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`),
     };
   const next = live.nextOption;
   return {
@@ -390,6 +390,14 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
               : t("Indian Railways' official live running status", 'भारतीय रेल की आधिकारिक लाइव स्थिति')}
           </span>
         </p>
+        {trip.second && (shown.transferDoubtMin ?? 0) > 0 && preview === null && (
+          <p className="mt-2 text-xs text-muted">
+            {t(
+              `Changing platforms at ${trip.first.to} can take up to ${shown.transferDoubtMin} min longer than your ${trip.transferMin ?? 0}: crowds, a late platform announcement, a long walk. That is counted in.`,
+              `${trip.first.to} पर प्लेटफ़ॉर्म बदलने में आपके ${trip.transferMin ?? 0} मिनट से ${shown.transferDoubtMin} मिनट तक ज़्यादा लग सकते हैं। यह जोड़ लिया गया है।`,
+            )}
+          </p>
+        )}
         {shown.uncertaintyMin > 0 && preview === null && (
           <p className="mt-2 text-xs text-muted">
             {t(
@@ -516,7 +524,7 @@ function Timeline({
   const sched = Date.parse(trip.first.scheduledArr);
   const arr = sched + delay * MIN;
   const walked = arr + (second ? (trip.transferMin ?? 0) : 0) * MIN;
-  const doubt = walked + live.uncertaintyMin * MIN;
+  const doubt = walked + (live.uncertaintyMin + (second ? (live.transferDoubtMin ?? 0) : 0)) * MIN;
   const dep = second ? Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN : sched;
   const now = Date.now();
 
@@ -544,7 +552,7 @@ function Timeline({
     : spare < 0
       ? t(`Short by ${-spare} min`, `${-spare} मिनट कम`)
       : live.level === 'tight'
-        ? t(`${spare} min spare, ±${live.uncertaintyMin}`, `${spare} मिनट बचे, ±${live.uncertaintyMin}`)
+        ? t(`${spare} min spare, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`, `${spare} मिनट बचे, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`)
         : t(`${spare} min to spare`, `${spare} मिनट बचेंगे`);
 
   // Ticks every 10, 15, 30 or 60 minutes, whichever gives four to seven.
@@ -728,8 +736,8 @@ function Timeline({
 
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <Key swatch="bg-stop/60">{t('Delay', 'देरी')}</Key>
-        {second && <Key swatch="bg-ink/80">{t(`${trip.transferMin ?? 0} min to change`, `बदलने के ${trip.transferMin ?? 0} मिनट`)}</Key>}
-        {live.uncertaintyMin > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(15_33_64/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
+        {second && <Key swatch="bg-ink/80">{t(`${trip.transferMin ?? 0} to ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} min to change`, `बदलने के ${trip.transferMin ?? 0} से ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} मिनट`)}</Key>}
+        {live.uncertaintyMin + (second ? (live.transferDoubtMin ?? 0) : 0) > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(15_33_64/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
         {now >= start && now <= end && (
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-3 w-0 border-l border-dashed border-ink/60" />

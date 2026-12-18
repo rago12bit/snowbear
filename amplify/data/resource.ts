@@ -140,6 +140,12 @@ const schema = a
         a.handler.custom({ dataSource: a.ref('Bundle'), entry: './releaseBundle.js' }),
         a.handler.custom({ dataSource: a.ref('Need'), entry: './fulfilNeed.js' }),
       ]),
+    retargetBundle: a
+      .mutation()
+      .arguments({ bundleId: a.id().required(), needId: a.id().required() })
+      .returns(a.ref('Bundle'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './retargetBundle.js' })),
   })
   .authorization((allow) => [
     allow.resource(fogCheck),

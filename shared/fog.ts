@@ -40,6 +40,8 @@ export interface ConnectionAssessment {
   bufferMin: number;
   /** Extra minutes of doubt added because delay reports are stale or missing, or fog is forecast. */
   uncertaintyMin: number;
+  /** How much longer the platform change itself may take than planned. */
+  transferDoubtMin?: number;
   /** The worst fog forecast on the first leg, if any. */
   worstFog?: FogPoint & { level: string };
   nextOption?: Alternative & { bufferMin: number };
@@ -65,6 +67,19 @@ export function staleness(leg: Pick<Leg, 'delayUpdatedAt'>, now: Date): number {
   if (!leg.delayUpdatedAt) return 15;
   const age = Math.max(0, minutes(now.getTime(), Date.parse(leg.delayUpdatedAt)));
   return Math.min(25, Math.floor(age / 10) * 3);
+}
+
+/**
+ * Changing platforms rarely takes exactly the minutes planned: crowds on the
+ * foot overbridge, a platform announced late, a long walk at a big junction.
+ * Like GTFS min_transfer_time plus OpenTripPlanner's transfer slack, treat the
+ * change as a range: the planned minutes, plus up to 40% more (3 to 12 min),
+ * and 5 more at junctions, centrals and termini.
+ */
+export function transferDoubt(station: string, transferMin: number): number {
+  const base = Math.min(12, Math.max(3, Math.round(transferMin * 0.4)));
+  const big = /\b(jn|junction|central|cantt|terminus|new delhi|anand vihar)\b/i.test(station) ? 5 : 0;
+  return base + big;
 }
 
 export function assessConnection(input: ConnectionInput, now = new Date()): ConnectionAssessment {
@@ -95,7 +110,9 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
 
   const departure = Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN;
   const bufferMin = minutes(departure, arrival) - transferMin;
-  const worstCase = bufferMin - uncertaintyMin;
+  const transferDoubtMin = transferDoubt(first.to, transferMin);
+  const totalDoubt = uncertaintyMin + transferDoubtMin;
+  const worstCase = bufferMin - totalDoubt;
 
   const level: RiskLevel =
     bufferMin < 0 ? 'missed' : worstCase < TIGHT_THRESHOLD_MIN ? 'tight' : 'safe';
@@ -106,11 +123,11 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
       bufferMin:
         minutes(Date.parse(alt.scheduledDep) + (alt.delayMin ?? 0) * MIN, arrival) - transferMin,
     }))
-    .filter((alt) => alt.bufferMin - uncertaintyMin >= 0)
+    .filter((alt) => alt.bufferMin - totalDoubt >= 0)
     .sort((a, b) => Date.parse(a.scheduledDep) - Date.parse(b.scheduledDep))[0];
 
-  const message = describe(level, bufferMin, uncertaintyMin, second, nextOption) + fogNote;
-  return { level, bufferMin, uncertaintyMin, worstFog, nextOption, message };
+  const message = describe(level, bufferMin, totalDoubt, second, nextOption) + fogNote;
+  return { level, bufferMin, uncertaintyMin, transferDoubtMin, worstFog, nextOption, message };
 }
 
 function describe(

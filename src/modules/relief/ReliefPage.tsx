@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
 import { haversineKm } from '../../../shared/air';
-import { remainingNeed, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
+import { checkPickup, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
@@ -77,6 +77,7 @@ export function ReliefPage(_: PageProps) {
   const asking = useMemo(() => new Set(openAsks.map((a) => a.shelterId)), [openAsks]);
   const suggestions = useMemo(() => suggestPickups(plainBundles, plainNeeds, points, shelters), [plainBundles, plainNeeds, points, shelters]);
   const mine = bundles.filter((b) => b.status === 'CLAIMED' && b.claimedBy === me);
+  const changed = mine.filter((b) => checkPickup(plainBundles.find((p) => p.id === b.id)!, plainNeeds, plainBundles).state !== 'open').length;
   const isMine = (owner?: string | null) => !!me && !!owner && (owner === me || owner.startsWith(`${me}::`));
   const dist = (p: { lat: number; lon: number }) => haversineKm(here, p);
 
@@ -100,6 +101,7 @@ export function ReliefPage(_: PageProps) {
   };
   const claim = (id: string, needId?: string) => act(() => client.mutations.claimBundle({ bundleId: id, needId }));
   const release = (id: string, delivered = false) => act(() => client.mutations.releaseBundle({ bundleId: id, delivered }));
+  const retarget = (id: string, needId: string) => act(() => client.mutations.retargetBundle({ bundleId: id, needId }));
 
   const go = (m: Mode) => {
     setMode(m);
@@ -226,6 +228,9 @@ export function ReliefPage(_: PageProps) {
     setPosterFor,
     helpline: official?.helpline,
     updated: official?.reportUpdated ?? null,
+    plainNeeds,
+    plainBundles,
+    retarget,
   };
 
   const detail = selected ? shelterById.get(selected) : undefined;
@@ -274,7 +279,7 @@ export function ReliefPage(_: PageProps) {
         ) : mode === 'point' ? (
           <PointFlow ctx={ctx} picked={picked} setPicked={setPicked} onDone={() => go('home')} />
         ) : (
-          <Home ctx={ctx} go={go} onPick={setSelected} mine={mine.length} />
+          <Home ctx={ctx} go={go} onPick={setSelected} mine={mine.length} changed={changed} />
         )}
       </div>
 
@@ -310,6 +315,9 @@ interface Ctx {
   setPosterFor: (p: Point) => void;
   helpline?: { tollFree: string; whatsapp: string; controlRoom: string[] };
   updated: string | null;
+  plainNeeds: PlainNeed[];
+  plainBundles: PlainBundle[];
+  retarget: (id: string, needId: string) => Promise<boolean>;
 }
 
 /** Where distances are measured from, with a button to use your location. */
@@ -354,10 +362,10 @@ function HelplineBar({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function Home({ ctx, go, onPick, mine }: { ctx: Ctx; go: (m: Mode) => void; onPick: (id: string) => void; mine: number }) {
+function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => void; onPick: (id: string) => void; mine: number; changed: number }) {
   const choices: { m: Mode; Icon: typeof HandHeart; title: string; sub: string }[] = [
     { m: 'give', Icon: HandHeart, title: 'Give warm clothes', sub: 'Drop blankets or jackets at a shelter or a drive near you' },
-    { m: 'deliver', Icon: Truck, title: 'Deliver a load', sub: mine ? `You have ${mine} pickup${mine > 1 ? 's' : ''} on the go` : 'Carry donations to the shelters that asked' },
+    { m: 'deliver', Icon: Truck, title: 'Deliver a load', sub: changed ? `${changed === 1 ? 'A pickup needs' : `${changed} pickups need`} a new destination` : mine ? `You have ${mine} pickup${mine > 1 ? 's' : ''} on the go` : 'Carry donations to the shelters that asked' },
     { m: 'bed', Icon: BedDouble, title: 'Find a warm bed', sub: 'The nearest night shelter with space tonight' },
   ];
   const asks = [...ctx.openAsks].sort((a, b) => (ctx.lows[a.shelterId]?.low ?? 99) - (ctx.lows[b.shelterId]?.low ?? 99));
@@ -673,6 +681,7 @@ function DeliverFlow({
         return (
           <div key={b.id} className="reveal mb-3 rounded-2xl border border-ice/40 bg-card p-4 shadow-[0_10px_30px_-20px_rgb(27_79_163/0.5)]">
             <p className="text-lg font-semibold">{plural(b.quantity, b.kind)}</p>
+            <Reroute ctx={ctx} bundle={b} to={to} />
             <ol className="mt-2 space-y-2 text-sm">
               <Li n={1}>
                 Collect from <b>{from?.name}</b>
@@ -687,7 +696,7 @@ function DeliverFlow({
                 .
               </Li>
               <Li n={2}>
-                Drive to <b>{to?.name}</b>
+                Drive to <b>{to?.name ?? 'the shelter'}</b>
                 {road ? `, ${km(road.km)}, about ${road.min} min.` : '.'}
                 {to?.official?.agencyPhone && (
                   <>
@@ -747,6 +756,64 @@ function DeliverFlow({
           })
         )}
       </Group>
+    </div>
+  );
+}
+
+/** Tells a driver when the request they're carrying for changed, and offers where else to go. */
+function Reroute({ ctx, bundle, to }: { ctx: Ctx; bundle: Bundle; to?: AnyShelter }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const plain = ctx.plainBundles.find((p) => p.id === bundle.id);
+  if (!plain) return null;
+  const check = checkPickup(plain, ctx.plainNeeds, ctx.plainBundles);
+  if (check.state === 'open') return null;
+  const from = to ?? ctx.pointById.get(bundle.pointId) ?? ctx.here;
+  const options = rerouteOptions(plain, ctx.plainNeeds, ctx.plainBundles, ctx.shelters, from);
+  const what = plural(bundle.quantity, bundle.kind);
+  const message =
+    check.state === 'withdrawn'
+      ? `${to?.name ?? 'The shelter'} has withdrawn its request.`
+      : check.state === 'covered'
+        ? `${to?.name ?? 'The shelter'} has had its request covered by other donors since you set off.`
+        : `${to?.name ?? 'The shelter'} now needs only ${plural(check.stillNeeded, bundle.kind)} of your ${what}.`;
+  return (
+    <div className="reveal mt-2 rounded-xl border border-sodium/50 bg-sodium/10 p-3 text-sm">
+      <p className="flex gap-2">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-sodium" />
+        <span>
+          <b>{message}</b>{' '}
+          {options.length
+            ? check.state === 'partly'
+              ? 'You can still drop those there and take the rest on, or send the whole load somewhere that needs it all:'
+              : 'Take them here instead:'
+            : 'No other shelter is asking for these right now. Hand them in anyway: every government shelter takes donations.'}
+        </span>
+      </p>
+      {options.length > 0 && (
+        <div className="mt-2 space-y-1.5">
+          {options.map((o) => (
+            <button
+              key={o.needId}
+              type="button"
+              disabled={!!busy}
+              onClick={async () => {
+                setBusy(o.needId);
+                await ctx.retarget(bundle.id, o.needId);
+                setBusy(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-left transition-colors hover:border-ice disabled:opacity-60"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{o.shelter.name}</span>
+                <span className="block text-xs text-muted">
+                  Needs {plural(o.stillNeeded, bundle.kind)}, {km(o.distanceKm)} from {to ? 'where you were going' : 'the pickup'}
+                </span>
+              </span>
+              <span className="shrink-0 font-semibold text-ice-deep">{busy === o.needId ? 'Switching…' : 'Go here'}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
