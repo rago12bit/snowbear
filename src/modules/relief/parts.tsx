@@ -9,7 +9,8 @@ import { coldTone, type Cold, type Road } from './extras';
 /** "Step 2 of 3", with the steps as dots. */
 export function Steps({ at, of, title, onBack }: { at: number; of: number; title: string; onBack: () => void }) {
   return (
-    <div className="mb-4">
+    // Pinned while the step scrolls, so the question stays in view.
+    <div className="sticky top-0 z-10 -mx-4 mb-4 bg-white/90 px-4 pt-2 pb-3 backdrop-blur-md lg:-top-7 lg:-mx-6 lg:px-6 lg:pt-5">
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} className="-ml-1.5 rounded-lg p-1.5 text-muted hover:bg-frost hover:text-ink" aria-label="Back">
           <ChevronLeft size={20} />

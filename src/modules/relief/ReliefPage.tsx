@@ -47,6 +47,7 @@ export function ReliefPage(_: PageProps) {
   const [posterFor, setPosterFor] = useState<Point | null>(null);
   // The give and ask flows choose a place from the map as well as from lists.
   const [mapChoice, setMapChoice] = useState<string | null>(null);
+  const [giveStep, setGiveStep] = useState(1);
 
   useEffect(() => {
     currentUserId().then(setMe);
@@ -205,7 +206,7 @@ export function ReliefPage(_: PageProps) {
   const headline =
     mode === 'point'
       ? 'Drag the pin to the exact spot, or tap the map.'
-      : mode === 'give' && !mapChoice
+      : mode === 'give' && !mapChoice && giveStep === 2
         ? 'Tap a shelter on the map, or pick one from the list.'
         : mode === 'ask' && !mapChoice
           ? 'Tap the shelter on the map, or search for it.'
@@ -280,7 +281,7 @@ export function ReliefPage(_: PageProps) {
         ) : detailPoint ? (
           <PointDetail point={detailPoint} ctx={ctx} onBack={() => setSelected(null)} />
         ) : mode === 'give' ? (
-          <GiveFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onDone={() => go('home')} />
+          <GiveFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onStep={setGiveStep} onDone={() => go('home')} />
         ) : mode === 'deliver' ? (
           <DeliverFlow ctx={ctx} suggestions={suggestions} mine={mine} needs={needs} bundles={bundles} onBack={() => go('home')} />
         ) : mode === 'bed' ? (
@@ -515,8 +516,22 @@ const linkButton = 'inline-flex min-h-10 items-center gap-2 rounded-xl border bo
 
 // ---------- Give: what, where, hand over ----------
 
-function GiveFlow({ ctx, choice, setChoice, onDone }: { ctx: Ctx; choice: string | null; setChoice: (id: string | null) => void; onDone: () => void }) {
+function GiveFlow({
+  ctx,
+  choice,
+  setChoice,
+  onStep,
+  onDone,
+}: {
+  ctx: Ctx;
+  choice: string | null;
+  setChoice: (id: string | null) => void;
+  /** Tells the page which step is showing, so the map's hint can follow it. */
+  onStep: (step: number) => void;
+  onDone: () => void;
+}) {
   const [step, setStep] = useState(1);
+  useEffect(() => onStep(step), [step, onStep]);
   const [kind, setKind] = useState<ItemKind>('blanket');
   const [qty, setQty] = useState(10);
   const [busy, setBusy] = useState(false);
