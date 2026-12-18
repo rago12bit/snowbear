@@ -2,6 +2,8 @@
 // (https://www.delhishelterboard.in/occupancy-report/): the same parsing as
 // scripts/build-shelters.py, so a scheduled job can keep the shelters current.
 
+import { acceptHit, placeFromKnown, searchTexts, type Located, type SearchHit } from './place.ts';
+
 export const DUSIB_REPORT = 'https://www.delhishelterboard.in/occupancy-report/';
 
 export interface ReportRow {
@@ -25,6 +27,8 @@ export interface OfficialShelterRecord extends Omit<ReportRow, 'nsid'> {
   district: string | null;
   lat: number;
   lon: number;
+  /** How its place is known; absent means from its own DUSIB page. */
+  located?: Located;
 }
 
 export interface ShelterReport {
@@ -35,6 +39,8 @@ export interface ShelterReport {
   shelters: OfficialShelterRecord[];
   /** Codes whose own page gives no usable place, so they aren't looked up again. */
   noPlace?: string[];
+  /** Codes already searched for by name without a confident match, so they aren't searched again. */
+  searched?: string[];
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -164,4 +170,48 @@ export function toLookUp(base: ShelterReport, rows: ReportRow[], limit = 10): Re
   const known = new Set(base.shelters.map((s) => s.code));
   const noPlace = new Set(base.noPlace ?? []);
   return rows.filter((r) => !known.has(r.code) && !noPlace.has(r.code)).slice(0, limit);
+}
+
+/**
+ * Shelters in use whose own page gives no place, placed from their names (see
+ * shared/place.ts). Places copied from other shelters are worked out afresh
+ * every run (they cost nothing and follow any better-placed neighbour); a
+ * search result is kept, a name is searched for at most once, and at most
+ * `maxSearches` searches run per call.
+ */
+export async function placeByName(
+  report: ShelterReport,
+  rows: ReportRow[],
+  search: (text: string) => Promise<SearchHit | undefined>,
+  maxSearches = 80,
+): Promise<{ report: ShelterReport; placed: number; searches: number }> {
+  const kept = report.shelters.filter((s) => !s.located || s.located === 'dusib' || s.located === 'search');
+  const known = new Set(kept.map((s) => s.code));
+  const fromPages = kept.filter((s) => !s.located || s.located === 'dusib');
+  const placed = [...kept];
+  const tried = new Set(report.searched ?? []);
+  const added: OfficialShelterRecord[] = [];
+  let searches = 0;
+  for (const { nsid: _nsid, ...r } of rows) {
+    if (known.has(r.code) || !r.nights.some((n) => n)) continue;
+    let at = placeFromKnown(r.name, r.cluster, placed);
+    if (!at && !tried.has(r.code) && searches < maxSearches) {
+      const mates = fromPages.filter((s) => s.cluster === r.cluster);
+      for (const text of searchTexts(r.name)) {
+        searches++;
+        const hit = acceptHit(await search(text), mates);
+        if (hit) {
+          at = { ...hit, located: 'search' };
+          break;
+        }
+      }
+      if (!at) tried.add(r.code);
+    }
+    if (!at) continue;
+    const record: OfficialShelterRecord = { id: `dusib-${r.code}`, ...r, purpose: null, district: null, lat: at.lat, lon: at.lon, located: at.located };
+    placed.push(record);
+    added.push(record);
+    known.add(r.code);
+  }
+  return { report: { ...report, shelters: [...kept, ...added], searched: [...tried].sort() }, placed: added.length, searches };
 }

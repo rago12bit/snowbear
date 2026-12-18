@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BedDouble, Building2, ChevronLeft, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
+import { BedDouble, Building2, ChevronLeft, MapPinned, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
 import type { ItemKind } from '../../../shared/relief';
 import { SIGNAL, clock, cx } from '../../lib/ui';
 import { coldLevel } from '../../../shared/relief';
@@ -220,6 +220,14 @@ export function ShelterDetail({
         <ColdPill cold={cold} />
         {distance != null && <Pill tone="muted">{road ? `${km(road.km)}, about ${road.min} min by road` : `${km(distance)} away`}{here && !here.real ? ' from the city centre' : ''}</Pill>}
       </div>
+      {o?.located && o.located !== 'dusib' && o.located !== 'building' && (
+        <p className="mt-2 flex items-start gap-1.5 text-sm text-muted">
+          <MapPinned size={15} className="mt-0.5 shrink-0 text-ice" aria-hidden />
+          {o.located === 'nearShelter'
+            ? 'Placed next to the shelter its name refers to; DUSIB doesn’t publish its own spot.'
+            : 'Approximate spot, worked out from the shelter’s name since DUSIB doesn’t publish it. Call ahead before going.'}
+        </p>
+      )}
 
       {o && (
         <div className="mt-4 rounded-2xl border border-line bg-card p-3.5">

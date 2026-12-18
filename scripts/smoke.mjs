@@ -106,6 +106,13 @@ const checks = [
     await press(/^\\+60$/); await sleep(600);
     expect(dot.getAttribute('aria-valuenow') !== a, 'marker did not move');
     return 'ok';`)],
+  ['Trains: other riders\' newer report is shown and used', () => run(`
+    const card = $$('main article').find((a) => /Back to campus/.test(a.innerText));
+    expect(card, 'no Back to campus trip');
+    expect(/3 other riders on this train reported 40 min late/.test(card.innerText), 'riders note missing');
+    expect(/Newer than yours, so the estimate uses it/.test(card.innerText), 'not used');
+    expect(/3 other riders reported 40 min late/.test(card.innerText), 'workings do not use it');
+    return 'ok';`)],
   ['Air: each ground card agrees with its chart now', () => run(`
     await tab('Air'); await sleep(1500);
     const bad = $$('article').filter((a) => {

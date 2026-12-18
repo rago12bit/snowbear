@@ -31,6 +31,8 @@ export interface OfficialShelter {
   agencyPhone: string | null;
   lat: number;
   lon: number;
+  /** How its place is known: absent or 'dusib' from its own DUSIB page; otherwise worked out from its name. */
+  located?: 'dusib' | 'building' | 'nearShelter' | 'landmark' | 'search';
 }
 
 export interface OfficialData {

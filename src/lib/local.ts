@@ -2,7 +2,8 @@
 // missing. Same shapes as the real data client for the calls the app makes,
 // seeded with sample data. Nothing leaves the browser; a reload resets it.
 
-import { assessConnection, decideAlert, type AlertMemory } from '../../shared/fog';
+import { assessConnection, decideAlert, type AlertMemory, type Leg } from '../../shared/fog';
+import { crowdDelay, withCrowd } from '../../shared/crowd';
 import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
 import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
@@ -65,6 +66,13 @@ function model(name: string) {
       emit(name);
       return { data: null };
     },
+    /** DelayReport's index query: a train's reports after a time. */
+    delayReportsByTrain: async ({ trainNo, reportedAt }: { trainNo: string; reportedAt?: { gt?: string } }) => ({
+      data: table(name)
+        .filter((r) => r.trainNo === trainNo && (!reportedAt?.gt || r.reportedAt > reportedAt.gt))
+        .map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt })),
+      nextToken: null,
+    }),
     observeQuery: (opts: { filter?: Filter } = {}) => ({
       subscribe: ({ next }: { next: (v: { items: Row[]; isSynced: boolean }) => void }) => {
         const push = () => next({ items: table(name).filter((r) => matches(r, opts.filter)).map((r) => ({ ...r })), isSynced: true });
@@ -85,16 +93,21 @@ function checkTrips() {
       { place: trip.first.from, at: trip.first.scheduledDep, visibilityM: sampleVisibility(trip.first.from, Date.parse(trip.first.scheduledDep)) },
       { place: trip.first.to, at: trip.first.scheduledArr, visibilityM: sampleVisibility(trip.first.to, Date.parse(trip.first.scheduledArr)) },
     ];
+    // Other riders' newer reports count, as in the real alert job.
+    const shared = (leg: Leg) =>
+      withCrowd(leg, crowdDelay(leg, table('DelayReport').filter((d) => d.trainNo === leg.trainNo && d.owner !== trip.owner).map((d) => ({ rider: d.rider, delayMin: d.delayMin, reportedAt: d.reportedAt }))));
+    const first = shared(trip.first);
+    const second = trip.second ? shared(trip.second) : null;
     const r = assessConnection({
-      first: trip.first,
-      second: trip.second,
+      first,
+      second,
       transferMin: trip.transferMin,
       alternatives: trip.alternatives ?? [],
       fog,
     });
     // Journeys from before alert memory: start from the level they were last shown.
     const memory: AlertMemory | null = trip.alertMemory ? JSON.parse(trip.alertMemory) : trip.lastLevel ? { told: trip.lastLevel } : null;
-    const decision = decideAlert(memory, r, { first: trip.first, second: trip.second }, new Date());
+    const decision = decideAlert(memory, r, { first, second }, new Date());
     patch('Trip', {
       id: trip.id,
       lastLevel: r.level,
@@ -222,6 +235,11 @@ function seed() {
     alternatives: [],
     active: true,
   });
+
+  // Three other riders on 14235 reported it running later than this rider's last word.
+  for (const [i, [delayMin, ago]] of ([[40, 6], [40, 11], [35, 17]] as const).entries()) {
+    insert('DelayReport', { owner: `rider-${i}`, rider: `r-sample-${i}`, trainNo: '14235', delayMin, reportedAt: at(-ago) });
+  }
 
   // ---- Clear Air: three grounds across the city ----
   insert('Ground', { name: 'North Campus ground', lat: 28.6880, lon: 77.2100 });

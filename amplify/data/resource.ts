@@ -43,6 +43,21 @@ const schema = a
       })
       .authorization((allow) => [allow.owner()]),
 
+    // ---------- Delay reports shared between riders on the same train ----------
+    // One per rider per train: `rider` is a hash of both, so a new report
+    // replaces the rider's last and reports can't be linked across trains.
+    // Anyone signed in reads train, minutes and time; only the rider sees whose it is.
+    DelayReport: a
+      .model({
+        trainNo: a.string().required(),
+        delayMin: a.integer().required(),
+        reportedAt: a.datetime().required(),
+        rider: a.string().required(),
+        owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
+      })
+      .secondaryIndexes((index) => [index('trainNo').sortKeys(['reportedAt']).queryField('delayReportsByTrain')])
+      .authorization((allow) => [allow.owner(), allow.authenticated().to(['read'])]),
+
     // ---------- Alerts shown in-app, created by background checks ----------
     Alert: a
       .model({

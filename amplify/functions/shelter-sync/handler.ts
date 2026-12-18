@@ -1,4 +1,6 @@
-import { DUSIB_REPORT, mergeReport, parseDetail, parseReport, toLookUp, type ShelterReport } from '../../../shared/dusib';
+import { GeocodeCommand, GeoPlacesClient } from '@aws-sdk/client-geo-places';
+import { DUSIB_REPORT, mergeReport, parseDetail, parseReport, placeByName, toLookUp, type ShelterReport } from '../../../shared/dusib';
+import { DELHI, type SearchHit } from '../../../shared/place';
 import bundled from '../../../public/shelters.json';
 import { dataClient, must } from '../data-client';
 
@@ -10,12 +12,28 @@ const get = async (url: string) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Amazon Location Service: an address search for shelters DUSIB gives no place for.
+const geo = new GeoPlacesClient({});
+const searchCache = new Map<string, Promise<SearchHit | undefined>>();
+const search = (text: string) => {
+  if (!searchCache.has(text)) {
+    searchCache.set(
+      text,
+      geo
+        .send(new GeocodeCommand({ QueryText: text, MaxResults: 1, BiasPosition: [DELHI.lon, DELHI.lat], Filter: { IncludeCountries: ['IND'] } }))
+        .then((r) => r.ResultItems?.[0] as SearchHit | undefined)
+        .catch(() => undefined),
+    );
+  }
+  return searchCache.get(text)!;
+};
+
 /**
  * Refresh the night shelters from DUSIB's public occupancy report: last 7
  * nights, capacity and contacts for every shelter, and places for new ones.
  * The app reads the result; the copy bundled with the app is the fallback.
  */
-export const handler = async (): Promise<{ shelters: number; reportUpdated: string | null; lookedUp: number }> => {
+export const handler = async (): Promise<{ shelters: number; reportUpdated: string | null; lookedUp: number; placedByName: number; searches: number }> => {
   const client = await dataClient();
   const { data: stored } = await client.models.ShelterReport.get({ id: 'latest' });
   const { rows, updated } = parseReport(await get(DUSIB_REPORT));
@@ -43,12 +61,14 @@ export const handler = async (): Promise<{ shelters: number; reportUpdated: stri
     await sleep(400);
   }
 
-  const next = mergeReport(base, rows, updated, details);
+  const merged = mergeReport(base, rows, updated, details);
+  // Shelters in use that DUSIB gives no place for: placed from their names.
+  const { report: next, placed, searches } = await placeByName(merged, rows, search);
   // Never replace a good list with a broken one.
   if (next.shelters.length < base.shelters.length * 0.6) throw new Error(`only ${next.shelters.length} shelters, was ${base.shelters.length}`);
 
   const record = { id: 'latest', report: JSON.stringify(next), reportUpdated: next.reportUpdated, built: next.built };
   if (stored) await must(client.models.ShelterReport.update(record), 'update shelter report');
   else await must(client.models.ShelterReport.create(record), 'create shelter report');
-  return { shelters: next.shelters.length, reportUpdated: next.reportUpdated, lookedUp: details.size };
+  return { shelters: next.shelters.length, reportUpdated: next.reportUpdated, lookedUp: details.size, placedByName: placed, searches };
 };

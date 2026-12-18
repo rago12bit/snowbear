@@ -5,6 +5,8 @@ import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasure
 import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
+import { crowdDelay, withCrowd } from './crowd.ts';
+import { acceptHit, buildingKey, landmarkKey, placeFromKnown, pointsTo, searchTexts } from './place.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
 const t = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -561,7 +563,7 @@ test('relief: a load bigger than the request is not flagged; a later change is',
 
 // ---------- DUSIB refresh ----------
 
-import { mergeReport, toLookUp, type ShelterReport } from './dusib.ts';
+import { mergeReport, placeByName, toLookUp, type ShelterReport } from './dusib.ts';
 
 test('dusib: merge keeps places, refreshes nights, adds new shelters, remembers ones without a place', () => {
   const base: ShelterReport = {
@@ -588,4 +590,79 @@ test('dusib: merge keeps places, refreshes nights, adds new shelters, remembers 
   assert.equal(s1.capacity, 60);
   assert.deepEqual(next.noPlace, ['004']);
   assert.deepEqual(toLookUp(next, rows).map((r) => r.code), []);
+});
+
+test('place: floors of one building match; unit numbers go, sector and gate numbers stay', () => {
+  assert.equal(buildingKey('Rohini Avantika Sector 1 First Floor'), buildingKey('Rohini Avantika Sector 1 Ground Floor'));
+  assert.equal(buildingKey('Sarai Kale Khan in Parking (Family)'), buildingKey('Sarai Kale Khan in Parking'));
+  assert.equal(buildingKey('Okhla Mandi-2'), buildingKey('Okhla Mandi-1'));
+  assert.notEqual(buildingKey('Rohini Sector 22'), buildingKey('Rohini Sector 5'));
+  assert.notEqual(landmarkKey('AIIMS Gate No.9 Opposite Safdarjung Hospital'), landmarkKey('AIIMS Gate No.4 - 1'));
+  assert.equal(pointsTo('Britannia Chowk near NS 223'), '223');
+  assert.equal(pointsTo('D-4 Sultanpuri BVK Courtyard NS-72'), '072');
+  assert.deepEqual(searchTexts('Rohini Sector 22 near Amar Vihar Thana'), ['Rohini Sector 22 near Amar Vihar Thana, Delhi', 'Rohini Sector 22, Delhi', 'Amar Vihar Thana, Delhi']);
+  // A generic part is never searched for on its own.
+  assert.deepEqual(searchTexts('Badarpur near Girl School (NTPC)'), ['Badarpur near Girl School, Delhi', 'Badarpur, Delhi']);
+});
+
+test('place: known places first, and a search far from the shelter\'s cluster is refused', () => {
+  const placed = [
+    { code: '179', name: 'Rohini Avantika Sector 1 Ground Floor', cluster: 'C16', lat: 28.7, lon: 77.1 },
+    { code: '223', name: 'Britannia Chowk', cluster: 'C1', lat: 28.68, lon: 77.16 },
+    { code: '536', name: 'AIIMS Behind Hanger', cluster: 'C14', lat: 28.567, lon: 77.21 },
+  ];
+  assert.equal(placeFromKnown('Rohini Avantika Sector 1 Third Floor', 'C16', placed)?.located, 'building');
+  assert.equal(placeFromKnown('Keshav Puram near NS 223', 'C1', placed)?.located, 'nearShelter');
+  assert.equal(placeFromKnown('AIIMS Safdarjung Road Side outside Raj Griha', 'C14', placed)?.located, 'landmark');
+  assert.equal(placeFromKnown('AIIMS near Gate 3', 'C16', placed), null); // same landmark, other cluster
+  // Another floor of a building that was only found by search is just as approximate.
+  const searched = [{ code: '813', name: 'RML Hospital near Gate No.6 (Tent-1)', cluster: 'C2', lat: 28.62, lon: 77.2, located: 'search' as const }];
+  assert.equal(placeFromKnown('RML Hospital near Gate No.6 (Tent-2)', 'C2', searched)?.located, 'search');
+  const aiims = [{ lat: 28.567, lon: 77.21 }];
+  const hit = (lat: number, lon: number, PlaceType = 'PointOfInterest') => ({ PlaceType, Position: [lon, lat], MatchScores: { Overall: 0.9 } });
+  assert.ok(acceptHit(hit(28.57, 77.205), aiims));
+  assert.equal(acceptHit(hit(28.85, 77.09), aiims), null); // a footbridge in Narela
+  assert.equal(acceptHit(hit(28.57, 77.205, 'Locality'), aiims), null);
+  assert.equal(acceptHit(hit(19.07, 72.87)), null); // not Delhi
+});
+
+test('dusib: shelters without a place are placed by name, each searched at most once', async () => {
+  const base: ShelterReport = {
+    source: 'x', reportUpdated: 'r', built: 'b', helpline: { tollFree: '', whatsapp: '', controlRoom: [] },
+    shelters: [{ id: 'dusib-179', code: '179', name: 'Rohini Avantika Sector 1 Ground Floor', type: 'RCC BUILDING', capacity: 50, lastNight: 30, nights: [30], cluster: 'C16', agency: null, agencyPerson: null, agencyPhone: null, purpose: null, district: null, lat: 28.7, lon: 77.1 }],
+  };
+  const row = (code: string, name: string, nights: (number | null)[]) => ({ nsid: 1, code, name, type: 'RCC BUILDING', capacity: 40, lastNight: nights.at(-1) ?? null, nights, cluster: 'C16', agency: null, agencyPerson: null, agencyPhone: null });
+  const rows = [row('179', 'x', [30]), row('730', 'Rohini Avantika Sector 1 First Floor', [32]), row('764', 'Rithala Metro Station', [9]), row('900', 'Nowhere Special', [5]), row('901', 'Closed All Week', [null, 0])];
+  const asked: string[] = [];
+  const search = async (q: string) => {
+    asked.push(q);
+    return q.startsWith('Rithala') ? { PlaceType: 'PointOfInterest', Position: [77.105, 28.72], MatchScores: { Overall: 1 } } : undefined;
+  };
+  const first = await placeByName(base, rows, search);
+  assert.deepEqual(first.report.shelters.map((s) => [s.code, s.located ?? 'dusib']), [['179', 'dusib'], ['730', 'building'], ['764', 'search']]);
+  assert.deepEqual(first.report.searched, ['900']);
+  assert.deepEqual(asked, ['Rithala Metro Station, Delhi', 'Nowhere Special, Delhi']);
+  const again = await placeByName(first.report, rows, search);
+  assert.equal(again.searches, 0);
+  assert.deepEqual(again.report.shelters.map((s) => s.code), ['179', '764', '730']);
+});
+
+test('riders: the newest reports from this run, read together; one wrong figure cannot swing it', () => {
+  const nowMs = now.getTime();
+  const leg = { trainNo: '14235', from: 'A', to: 'B', scheduledDep: t(-150), scheduledArr: t(150) };
+  const r = (delayMin: number, minAgo: number) => ({ delayMin, reportedAt: t(-minAgo) });
+  assert.equal(crowdDelay(leg, [], nowMs), null);
+  // Median of the newest cluster; a troll's 600 is outvoted.
+  assert.deepEqual(crowdDelay(leg, [r(40, 5), r(600, 8), r(38, 12), r(10, 90)], nowMs), { delayMin: 40, reportedAt: t(-5), riders: 3 });
+  // Too old, or from the run a day earlier, doesn't count.
+  assert.equal(crowdDelay(leg, [r(40, 4 * 60)], nowMs), null);
+  const tomorrow = { ...leg, scheduledDep: t(24 * 60 - 150), scheduledArr: t(24 * 60 + 150) };
+  assert.equal(crowdDelay(tomorrow, [r(40, 5)], nowMs), null);
+  // One rider counts once: their newest report.
+  assert.deepEqual(crowdDelay(leg, [{ rider: 'x', ...r(40, 5) }, { rider: 'x', ...r(10, 8) }, { rider: 'y', ...r(38, 9) }], nowMs), { delayMin: 39, reportedAt: t(-5), riders: 2 });
+  // Riders' figure replaces the trip's own only when newer.
+  const crowd = crowdDelay(leg, [r(40, 5)], nowMs);
+  assert.equal(withCrowd({ ...leg, delayMin: 20, delayUpdatedAt: t(-45) }, crowd).delayMin, 40);
+  assert.equal(withCrowd({ ...leg, delayMin: 20, delayUpdatedAt: t(-1) }, crowd).delayMin, 20);
+  assert.equal(withCrowd(leg, crowd).delayMin, 40);
 });

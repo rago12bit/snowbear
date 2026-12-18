@@ -4,6 +4,6 @@ export const shelterSync = defineFunction({
   name: 'shelter-sync',
   // DUSIB updates its report through the day; four looks a day keeps the beds current.
   schedule: 'every 6h',
-  timeoutSeconds: 120,
+  timeoutSeconds: 300,
   resourceGroupName: 'data',
 });
