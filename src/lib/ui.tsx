@@ -2,18 +2,54 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAt
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
+/** Signal colours: what each status glows as. */
+export const SIGNAL = {
+  safe: '#2f8a5f',
+  tight: '#e0921f',
+  missed: '#cf4a3c',
+  neutral: '#8a9bb0',
+} as const;
+export type Tone = keyof typeof SIGNAL;
+
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-xl border border-line bg-white p-4 shadow-sm', className)}>{children}</div>;
+  return <div className={cx('rounded-2xl border border-line bg-card p-4', className)}>{children}</div>;
 }
 
-export function PageHeader({ title, lede, action }: { title: string; lede: string; action?: ReactNode }) {
+export function PageHeader({ title, lede, action }: { title: string; lede?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="font-display text-3xl">{title}</h1>
-        <p className="mt-1 max-w-2xl text-muted">{lede}</p>
+        <h1 className="board text-4xl text-ink">{title}</h1>
+        {lede && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-muted">{lede}</p>}
       </div>
       {action}
+    </div>
+  );
+}
+
+/** A status lamp. Glows when it matters; sits dim when neutral. */
+export function Signal({ tone, size = 10, pulse }: { tone: Tone; size?: number; pulse?: boolean }) {
+  const c = SIGNAL[tone];
+  return (
+    <span
+      aria-hidden
+      className={cx('inline-block shrink-0 rounded-full', pulse && 'animate-pulse')}
+      style={{ width: size, height: size, background: c, boxShadow: tone === 'neutral' ? 'none' : `0 0 ${size}px ${c}` }}
+    />
+  );
+}
+
+/** The one-line verdict, set like a departure board. */
+export function Board({ tone, children, sub }: { tone: Tone; children: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="mt-2">
+        <Signal tone={tone} size={12} />
+      </span>
+      <div>
+        <p className="board text-[28px] text-ink sm:text-[32px]">{children}</p>
+        {sub && <p className="mt-1.5 text-sm text-muted">{sub}</p>}
+      </div>
     </div>
   );
 }
@@ -22,15 +58,36 @@ export function Button({
   variant = 'primary',
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger' }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger' | 'quiet' }) {
   return (
     <button
       {...props}
       className={cx(
-        'rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-ink text-white hover:bg-ink/85',
-        variant === 'ghost' && 'border border-line bg-white hover:bg-paper',
-        variant === 'danger' && 'border border-ember/40 text-ember hover:bg-ember/5',
+        'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+        variant === 'primary' && 'bg-ink text-paper hover:bg-ink/85',
+        variant === 'ghost' && 'border border-line bg-card text-ink hover:border-fog',
+        variant === 'danger' && 'border border-stop/50 text-stop hover:bg-stop/10',
+        variant === 'quiet' && 'text-muted hover:text-ink',
+        className,
+      )}
+    />
+  );
+}
+
+/** A pill you can toggle; used for layers, quick picks and amounts. */
+export function Chip({
+  active,
+  className,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      {...props}
+      className={cx(
+        'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors',
+        active ? 'border-ink bg-ink text-paper' : 'border-line bg-card/95 text-muted hover:text-ink',
         className,
       )}
     />
@@ -40,14 +97,15 @@ export function Button({
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
+      <span className="mb-1.5 block font-medium text-ink">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
 
-const inputClass = 'w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm outline-none focus:border-ink';
+const inputClass =
+  'w-full min-h-10 rounded-xl border border-line bg-card px-3 py-2 text-[15px] text-ink placeholder:text-muted/60 outline-none focus:border-ink';
 
 export const Input = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input {...props} className={cx(inputClass, props.className)} />
@@ -62,24 +120,29 @@ export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => (
 );
 
 const tones = {
-  safe: 'bg-pine/10 text-pine',
-  tight: 'bg-saffron/15 text-[#8a5d00]',
-  missed: 'bg-ember/10 text-ember',
+  safe: 'bg-go/10 text-go',
+  tight: 'bg-sodium/15 text-sodium-ink',
+  missed: 'bg-stop/10 text-stop',
   neutral: 'bg-frost text-ink',
   muted: 'bg-paper text-muted',
 } as const;
 
 export function Badge({ tone = 'neutral', children }: { tone?: keyof typeof tones; children: ReactNode }) {
-  return <span className={cx('inline-block rounded-full px-2 py-0.5 text-xs font-medium', tones[tone])}>{children}</span>;
+  return <span className={cx('inline-block rounded-full px-2.5 py-0.5 text-xs font-medium', tones[tone])}>{children}</span>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-muted">{children}</p>;
+  return <div className="rounded-2xl border border-dashed border-line p-5 text-center text-sm text-muted">{children}</div>;
 }
 
 export function ErrorNote({ message }: { message?: string | null }) {
   if (!message) return null;
-  return <p className="rounded-lg bg-ember/10 px-3 py-2 text-sm text-ember">{message}</p>;
+  return <p className="rounded-xl bg-stop/10 px-3 py-2 text-sm text-stop">{message}</p>;
+}
+
+/** Small source-and-freshness line under any number. */
+export function Source({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-muted">{children}</p>;
 }
 
 /** <input type="datetime-local"> value for a Date, in the browser's local time. */
@@ -89,7 +152,11 @@ export function toLocalInput(d: Date): string {
 }
 
 export const clock = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+  iso
+    ? new Date(iso)
+        .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+        .toUpperCase()
+    : '—';
 
 export const ago = (iso?: string | null) => {
   if (!iso) return 'never';

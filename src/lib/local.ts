@@ -146,8 +146,9 @@ function refreshAir() {
       const when = new Date(Date.now() - 2 * 3_600_000 + i * 3_600_000);
       when.setUTCMinutes(30, 0, 0);
       const ist = (when.getUTCHours() + 5.5) % 24;
-      const shape = ist >= 13 && ist <= 17 ? 0.5 : ist < 9 || ist > 21 ? 1.3 : 0.9;
-      return { at: when.toISOString(), value: Math.round(190 * shape + (g.lon - 77) * 40) };
+      // Winter smog: worst before dawn, clearest mid-afternoon when the air mixes.
+      const shape = 1 + 0.55 * Math.cos(((ist - 4) / 24) * 2 * Math.PI);
+      return { at: when.toISOString(), value: Math.round(120 * shape + (g.lon - 77) * 40) };
     });
     const assessment = assessGround(readings);
     patch('Ground', {
@@ -211,11 +212,11 @@ function seed() {
   if (table('Trip').length) return;
   insert('Trip', {
     label: 'Home for the holidays',
-    first: { trainNo: '12560', from: 'New Delhi', to: 'Kanpur Central', scheduledDep: at(-240), scheduledArr: at(70), delayMin: 25, delayUpdatedAt: at(-55) },
+    first: { trainNo: '12560', from: 'New Delhi', to: 'Kanpur Central', scheduledDep: at(-240), scheduledArr: at(70), delayMin: 40, delayUpdatedAt: at(-12) },
     second: { trainNo: '15004', from: 'Kanpur Central', to: 'Gorakhpur', scheduledDep: at(120), scheduledArr: at(520) },
     transferMin: 15,
     alternatives: [
-      { trainNo: '12556', scheduledDep: at(185) },
+      { trainNo: '12553', scheduledDep: at(185) },
       { trainNo: '15708', scheduledDep: at(260) },
     ],
     active: true,
