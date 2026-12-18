@@ -1,3 +1,4 @@
+import { useRiders } from '../fog/riders';
 import { OfflineNote, useLive, type LiveStatus } from '../../lib/live';
 import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -63,6 +64,8 @@ export function useWinter() {
     return () => clearInterval(t);
   }, [loadRelief]);
 
+  // Other riders' delay reports on these trains, so every screen judges a trip the same way.
+  const riders = useRiders(tripsLive.items.filter((x) => x.active !== false).flatMap((x) => [x.first.trainNo, ...(x.second ? [x.second.trainNo] : [])]));
   const statuses = [alertsLive.status, tripsLive.status, groundsLive.status, reliefStatus];
   // Offline if anything couldn't be reached; ready once everything has answered.
   const status: LiveStatus = statuses.includes('offline') ? 'offline' : statuses.includes('loading') ? 'loading' : 'ready';
@@ -73,11 +76,11 @@ export function useWinter() {
     setReliefStatus('loading');
     void loadRelief();
   };
-  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry };
+  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry, shared: riders.apply };
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, relief, status, retry } = useWinter();
+  const { alerts, trips, grounds, relief, status, retry, shared } = useWinter();
   const { lang, t } = useLang();
   const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
@@ -99,7 +102,7 @@ export function TodayPage({ goTo }: PageProps) {
   // Trains
   const journeys = trips
     .filter((x) => x.active !== false)
-    .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
+    .map((trip) => ({ trip, live: assessConnection(toInput(trip, shared)) }))
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
   const rail = useRailPaths(journeys.map(({ trip }) => trip));
   const geocoded = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));

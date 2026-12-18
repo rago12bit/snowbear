@@ -26,7 +26,7 @@ interface Card {
 /** The front door: a winter scene and one card per part of the app, each with what matters there right now. */
 export function HomePage({ goTo }: PageProps) {
   const { lang, t } = useLang();
-  const { alerts, trips, grounds, relief, status: loaded } = useWinter();
+  const { alerts, trips, grounds, relief, status: loaded, shared } = useWinter();
   // Until everything has answered, don't call anything empty.
   const notYet = loaded === 'offline' ? t("Can't reach Snowbear right now", 'स्नोबेयर से संपर्क नहीं') : t('Loading…', 'लोड हो रहा है…');
   const known = loaded === 'ready';
@@ -43,7 +43,7 @@ export function HomePage({ goTo }: PageProps) {
 
   const journeys = trips
     .filter((x) => x.active !== false)
-    .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
+    .map((trip) => ({ trip, live: assessConnection(toInput(trip, shared)) }))
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
   const top = journeys[0];
   const trainV = top ? tripVerdict(top.trip, top.live, t) : null;

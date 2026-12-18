@@ -2,10 +2,12 @@ import { useScrub } from '../../lib/scrub';
 import { usePush } from '../../lib/push';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
+import { shareReport, useRiders, type Riders } from './riders';
+import type { CrowdDelay } from '../../../shared/crowd';
 import { NewTripForm } from './NewTripForm';
 import { client, errorText, localMode, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
@@ -44,9 +46,11 @@ export function FogPage(_: PageProps) {
     return () => clearInterval(t);
   }, []);
 
-  const active = trips
-    .filter((t) => t.active !== false)
-    .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
+  const current = trips.filter((t) => t.active !== false);
+  // What other riders on the same trains reported.
+  const riders = useRiders(current.flatMap((t) => [t.first.trainNo, ...(t.second ? [t.second.trainNo] : [])]));
+  const active = current
+    .map((trip) => ({ trip, live: assessConnection(toInput(trip, riders.apply)) }))
     .sort((a, b) => RANK[a.live.level] - RANK[b.live.level]);
 
   const rail = useRailPaths(active.map(({ trip }) => trip));
@@ -148,7 +152,7 @@ export function FogPage(_: PageProps) {
         {status === 'loading' && active.length === 0 && <Loading what="journeys" />}
         {status === 'ready' && active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
         {active.map(({ trip, live }) => (
-          <TripBoard key={trip.id} trip={trip} live={live} />
+          <TripBoard key={trip.id} trip={trip} live={live} riders={riders} />
         ))}
       </div>
 
@@ -302,7 +306,7 @@ function AlertSwitch() {
 const MIN = 60_000;
 const PRESETS = [0, 15, 30, 60];
 
-function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
+function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessment; riders: Riders }) {
   const t = useT();
   const [preview, setPreview] = useState<number | null>(null);
   const [ntesCopied, setNtesCopied] = useState(false);
@@ -311,7 +315,7 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   // While dragging "what if", everything on the card answers for that delay.
   const shown = useMemo(() => {
     if (preview === null) return live;
-    const input = toInput(trip);
+    const input = toInput(trip, riders.apply);
     return assessConnection({
       ...input,
       first: {
@@ -320,7 +324,12 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
         delayUpdatedAt: new Date().toISOString(),
       },
     });
-  }, [preview, live, trip]);
+  }, [preview, live, trip, riders]);
+  // The first train's delay as assessed, and whether that's other riders' figure rather than this rider's.
+  const assessedFirst = riders.apply(toInput(trip).first);
+  const othersFirst = riders.crowd(toInput(trip).first);
+  const fromRiders = assessedFirst.delayUpdatedAt !== (trip.first.delayUpdatedAt ?? undefined) ? othersFirst : null;
+  const othersSecond = trip.second ? riders.crowd(toInput(trip).second!) : null;
   const delay = preview ?? trip.first.delayMin ?? 0;
   const v = tripVerdict(trip, shown, t);
   const fog = tripFog(trip);
@@ -336,6 +345,11 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
     });
     setError(errors ? errorText(errors) : null);
     setPreview(null);
+    if (!errors) {
+      // Everyone else tracking this train gets it too.
+      await shareReport(trip.first.trainNo, delayMin).catch(() => undefined);
+      riders.reload();
+    }
   };
 
   const second = trip.second;
@@ -376,7 +390,7 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
       </Board>
 
       <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
-      <Workings trip={trip} live={shown} previewing={preview !== null} />
+      <Workings trip={trip} live={shown} previewing={preview !== null} reportedAt={assessedFirst.delayUpdatedAt} byRiders={fromRiders?.riders ?? 0} />
 
       {preview !== null && preview !== trip.first.delayMin && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
@@ -410,9 +424,13 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
           )}
         </p>
         <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        <RidersNote trainNo={trip.first.trainNo} others={othersFirst} inUse={!!fromRiders} />
+        {second && othersSecond && (
+          <RidersNote trainNo={second.trainNo} others={othersSecond} inUse={toInput(trip, riders.apply).second?.delayUpdatedAt !== (second.delayUpdatedAt ?? undefined)} connection />
+        )}
         <p className="mt-1.5 text-xs text-muted">
           {t(
-            "Indian Railways has no public live feed, so tell Snowbear how late it is: from the train, the platform display or NTES. Snowbear works out the rest, and the range widens the longer it's been since your last report.",
+            "Indian Railways has no public live feed, so riders keep each other posted: tell Snowbear how late it is, from the train, the platform display or NTES, and everyone tracking this train gets it. The range widens the longer it's been since the last report.",
             'रेलवे का कोई सार्वजनिक लाइव फ़ीड नहीं है, इसलिए देरी यहाँ बताइए: ट्रेन, प्लैटफ़ॉर्म डिस्प्ले या NTES से। बाकी हिसाब स्नोबेयर करेगा।',
           )}
         </p>
@@ -787,7 +805,21 @@ function Timeline({
 const hoursText = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
 
 /** How the estimate was reached, one factor per line, with what each adds. */
-function Workings({ trip, live, previewing }: { trip: Trip; live: ConnectionAssessment; previewing: boolean }) {
+function Workings({
+  trip,
+  live,
+  previewing,
+  reportedAt,
+  byRiders,
+}: {
+  trip: Trip;
+  live: ConnectionAssessment;
+  previewing: boolean;
+  /** When the delay used was reported. */
+  reportedAt?: string;
+  /** How many other riders the figure comes from; 0 when it's this rider's own. */
+  byRiders: number;
+}) {
   const t = useT();
   const { p10, p50, p90 } = live.arrival;
   const rows: { label: string; value?: string; tone?: 'later' | 'sooner' }[] = [];
@@ -796,7 +828,12 @@ function Workings({ trip, live, previewing }: { trip: Trip; live: ConnectionAsse
       rows.push({
         label: previewing
           ? t(`If it's ${f.minutes ? `${f.minutes} min late` : 'on time'} right now`, `अगर अभी ${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} हो`)
-          : t(`Reported ${f.minutes ? `${f.minutes} min late` : 'on time'}, ${agoT(t, trip.first.delayUpdatedAt!)}`, `${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} की सूचना, ${agoT(t, trip.first.delayUpdatedAt!)}`),
+          : byRiders
+            ? t(
+                `${byRiders} other rider${byRiders > 1 ? 's' : ''} reported ${f.minutes ? `${f.minutes} min late` : 'on time'}, ${agoT(t, reportedAt!)}`,
+                `${byRiders} और यात्रियों ने ${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} बताया, ${agoT(t, reportedAt!)}`,
+              )
+            : t(`Reported ${f.minutes ? `${f.minutes} min late` : 'on time'}, ${agoT(t, reportedAt ?? trip.first.delayUpdatedAt!)}`, `${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} की सूचना, ${agoT(t, reportedAt ?? trip.first.delayUpdatedAt!)}`),
         value: f.minutes ? `+${f.minutes}` : '0',
         tone: f.minutes ? 'later' : undefined,
       });
@@ -879,5 +916,29 @@ function FogStations({ fog }: { fog: FogPoint[] }) {
         );
       })}
     </ul>
+  );
+}
+
+/** What other riders on a train reported, and whether the estimate is using it. */
+function RidersNote({ trainNo, others, inUse, connection }: { trainNo: string; others: CrowdDelay | null; inUse: boolean; connection?: boolean }) {
+  const t = useT();
+  if (!others) return null;
+  const who = `${others.riders} other rider${others.riders > 1 ? 's' : ''}`;
+  const late = others.delayMin ? `${others.delayMin} min late` : 'on time';
+  return (
+    <p className="mt-2 flex items-start gap-2 rounded-xl bg-frost px-3 py-2 text-sm">
+      <Users size={15} className="mt-0.5 shrink-0 text-ice-deep" aria-hidden />
+      <span>
+        {t(
+          `${connection ? `Your connection ${trainNo}: ` : ''}${who} on this train reported ${late}, ${agoT(t, others.reportedAt)}. `,
+          `${connection ? `आगे की ट्रेन ${trainNo}: ` : ''}${others.riders} और यात्रियों ने ${others.delayMin ? `${others.delayMin} मिनट लेट` : 'समय पर'} बताया, ${agoT(t, others.reportedAt)}। `,
+        )}
+        <span className="text-muted">
+          {inUse
+            ? t('Newer than yours, so the estimate uses it.', 'आपकी सूचना से नई है, इसलिए अनुमान इसी से है।')
+            : t('Your own report is newer, so the estimate uses yours.', 'आपकी सूचना नई है, इसलिए अनुमान उसी से है।')}
+        </span>
+      </span>
+    </p>
   );
 }

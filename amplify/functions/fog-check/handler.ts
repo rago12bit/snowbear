@@ -1,6 +1,7 @@
 import { assessConnection, decideAlert, type AlertMemory, type ConnectionInput, type Leg } from '../../../shared/fog';
+import { CROWD_FRESH_H, crowdDelay, riderKey, withCrowd, type RiderReport } from '../../../shared/crowd';
 import { valueAt, type FogPoint } from '../../../shared/forecast';
-import { dataClient, listAll, must } from '../data-client';
+import { dataClient, listAll, must, type DataClient } from '../data-client';
 import { notify } from '../notify';
 import { geocodeIndia, visibilityForecast } from '../open-meteo';
 
@@ -60,10 +61,45 @@ async function refresh(leg: Leg): Promise<Leg> {
   return live ? { ...leg, delayMin: live.delayMin, delayUpdatedAt: live.updatedAt } : leg;
 }
 
+const REPORT_FIELDS = ['rider', 'delayMin', 'reportedAt'] as const;
+type Report = RiderReport & { rider: string };
+
+/** Fresh delay reports for a train from every rider, read once per run. */
+function ridersSay(client: DataClient, now: Date) {
+  const cache = new Map<string, Promise<Report[]>>();
+  const since = new Date(now.getTime() - CROWD_FRESH_H * 3_600_000).toISOString();
+  // Typed by hand: the generated types for a selection set are too deep for the compiler here.
+  type ByTrain = (
+    key: { trainNo: string; reportedAt: { gt: string } },
+    opts: { selectionSet: typeof REPORT_FIELDS; limit: number },
+  ) => Promise<{ data: Report[] | null }>;
+  const byTrain = client.models.DelayReport.delayReportsByTrain as unknown as ByTrain;
+  return (trainNo: string) => {
+    if (!cache.has(trainNo)) {
+      cache.set(
+        trainNo,
+        // Only minutes and time: who reported stays with the rider.
+        byTrain({ trainNo, reportedAt: { gt: since } }, { selectionSet: REPORT_FIELDS, limit: 200 })
+          .then(({ data }) => (data ?? []).map((r: Report) => ({ rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt })))
+          .catch(() => []),
+      );
+    }
+    return cache.get(trainNo)!;
+  };
+}
+
 // Runs on a schedule, and on demand from the app's checkTrips query.
 export const handler = async (): Promise<boolean> => {
   const client = await dataClient();
   const now = new Date();
+  const reportsFor = ridersSay(client, now);
+  // A leg as assessed: other riders' newer report in place of the trip's own.
+  // The owner's own shared report is left out: it is the trip's figure already.
+  const assessed = async (leg: Leg, owner: string | null | undefined) => {
+    const own = owner ? await riderKey(owner.split('::')[0], leg.trainNo) : null;
+    const others = (await reportsFor(leg.trainNo)).filter((r) => r.rider !== own);
+    return withCrowd(leg, crowdDelay(leg, others, now.getTime()));
+  };
   const trips = await listAll((nextToken) =>
     client.models.Trip.list({ filter: { active: { ne: false } }, nextToken }),
   );
@@ -93,10 +129,12 @@ export const handler = async (): Promise<boolean> => {
         delayMin: a.delayMin ?? undefined,
       })),
     };
-    const result = assessConnection(input, now);
+    // Assess with what other riders on these trains reported, but keep the trip's own figures as saved.
+    const shared: ConnectionInput = { ...input, first: await assessed(input.first, trip.owner), second: input.second ? await assessed(input.second, trip.owner) : null };
+    const result = assessConnection(shared, now);
     // Journeys from before alert memory: start from the level they were last shown.
     const memory = (parseJson(trip.alertMemory) as AlertMemory | null) ?? (trip.lastLevel ? { told: trip.lastLevel } : null);
-    const decision = decideAlert(memory, result, input, now);
+    const decision = decideAlert(memory, result, shared, now);
 
     await must(
       client.models.Trip.update({
