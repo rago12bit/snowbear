@@ -275,6 +275,13 @@ function seed() {
   insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 20, status: 'DELIVERED', claimedBy: 'another-volunteer' });
 
   checkTrips();
+  // The fog alerts went out when the latest word on the first train came in.
+  for (const a of table('Alert').filter((r) => r.source === 'fog')) {
+    const trip = table('Trip').find((r) => r.id === a.refId);
+    if (!trip) continue;
+    const heard = [trip.first.delayUpdatedAt, ...table('DelayReport').filter((d) => d.trainNo === trip.first.trainNo).map((d) => d.reportedAt)];
+    a.createdAt = heard.filter(Boolean).sort().pop() ?? a.createdAt;
+  }
 
   // Alerts from the other parts of the app, the way the background jobs word them.
   const worst = table('Ground')
@@ -285,10 +292,10 @@ function seed() {
     const pm = worst.pm25!;
     const band = categorise(pm).toLowerCase();
     insert('Alert', pm > 90
-      ? { source: 'air', title: `Smog at ${worst.name}`, body: `AQI ${aqiFromPm25(pm)}, ${band}. Check the cleaner hours before heading out.`, refId: worst.id, read: false }
-      : { source: 'air', title: 'The air has cleared for now', body: `Even ${worst.name} is at AQI ${aqiFromPm25(pm)}, ${band}. A good window to get outside.`, refId: worst.id, read: false });
+      ? { source: 'air', title: `Smog at ${worst.name}`, body: `AQI ${aqiFromPm25(pm)}, ${band}. Check the cleaner hours before heading out.`, refId: worst.id, read: false, createdAt: at(-38) }
+      : { source: 'air', title: 'The air has cleared for now', body: `Even ${worst.name} is at AQI ${aqiFromPm25(pm)}, ${band}. A good window to get outside.`, refId: worst.id, read: false, createdAt: at(-38) });
   }
-  insert('Alert', { source: 'relief', title: 'Kashmere Gate is short of blankets', body: '15 blankets needed tonight; 43 are waiting at drop-off points.', refId: s2.id, read: false });
+  insert('Alert', { source: 'relief', title: 'Kashmere Gate is short of blankets', body: '15 blankets needed tonight; 43 are waiting at drop-off points.', refId: s2.id, read: false, createdAt: at(-6 * 60 + 5) });
 }
 
 export function createLocalClient() {
