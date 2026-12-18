@@ -4,6 +4,7 @@ import { assessConnection, shouldAlert, staleness } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
 import { findVagueQuantities, flagVagueness, segmentsFromTranscribe } from './recipe.ts';
 import { remainingNeed, suggestPickups } from './relief.ts';
+import { structureFromText } from './recipe-rules.ts';
 import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt } from './forecast.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
@@ -238,4 +239,71 @@ test('forecast: built forecast applies station bias to next 24h', () => {
   assert.equal(f.factor, 1.5);
   assert.equal(f.next24[0].value, 150);
   assert.equal(f.next24.length, 24);
+});
+
+const HALWA =
+  'Pehle 1 kg gajar ko ghis lijiye. Phir kadhai mein 2 chammach ghee garam karo. ' +
+  'Gajar daal ke bhuno jab tak gajar naram na ho jaye. Ab aadha litre doodh daalo aur pakao. ' +
+  'Cheeni andaaz se daal do, aur thodi si elaichi. Haan. Pakate raho until the ghee separates from the sides.';
+
+test('recipe rules: steps, ingredients with amounts, and vague ones flagged', () => {
+  const r = structureFromText('Gajar ka halwa', HALWA);
+  assert.equal(r.method, 'rules');
+  const by = Object.fromEntries(r.ingredients.map((i) => [i.item.split(' ')[0], i]));
+  assert.equal(by.Carrots.amount, '1 kg');
+  assert.equal(by.Ghee.amount, '2 chammach');
+  assert.equal(by.Milk.amount, 'aadha litre');
+  assert.equal(by.Sugar.vague, true);
+  assert.equal(by.Sugar.amount, 'andaaz se');
+  assert.equal(by.Cardamom.amount, 'thodi si');
+  // "daal do" is the verb "put in", not lentils.
+  assert.equal(by.Lentils, undefined);
+  // "Haan." is folded into the previous step rather than standing alone.
+  assert.ok(r.steps.every((s) => s.instruction.split(/\s+/).length >= 4));
+  assert.deepEqual(r.steps.map((s) => s.order), r.steps.map((_, i) => i + 1));
+});
+
+test('recipe rules: cues and ask-the-cook per step', () => {
+  const r = structureFromText('Halwa', HALWA);
+  const bhuno = r.steps.find((s) => /bhuno/.test(s.instruction))!;
+  assert.deepEqual(bhuno.cues, ['jab tak gajar naram na ho jaye']);
+  const cheeni = r.steps.find((s) => /Cheeni/.test(s.instruction))!;
+  assert.deepEqual(cheeni.askTheCook.sort(), ['andaaz se', 'thodi si']);
+  const last = r.steps[r.steps.length - 1];
+  assert.ok(last.cues.some((c) => c.startsWith('until the ghee separates')));
+});
+
+test('recipe rules: timed segments keep start times', () => {
+  const r = structureFromText('Halwa', [
+    { startSec: 0, endSec: 5, text: 'Pehle gajar ko achhe se ghis lijiye.' },
+    { startSec: 42, endSec: 50, text: 'Phir ghee garam karke gajar bhuno.' },
+  ]);
+  assert.deepEqual(r.steps.map((s) => s.startSec), [0, 42]);
+});
+
+test('recipe rules: Hindi dictation in Devanagari', () => {
+  const r = structureFromText(
+    'गाजर का हलवा',
+    'पहले एक किलो गाजर कद्दूकस कर लीजिए। फिर कढ़ाई में दो चम्मच घी गरम करो। गाजर डाल के भूनो जब तक गाजर नरम न हो जाए। चीनी अंदाज़ से डाल दो और थोड़ी सी इलायची।',
+  );
+  const by = Object.fromEntries(r.ingredients.map((i) => [i.item.split(' ')[0], i]));
+  assert.equal(by.Carrots.amount, 'एक किलो');
+  assert.equal(by.Ghee.amount, 'दो चम्मच');
+  assert.equal(by.Sugar.vague, true);
+  assert.equal(by.Cardamom.amount, 'थोड़ी सी');
+  assert.equal(by.Lentils, undefined); // डाल (put in) is not दाल (lentils)
+  assert.equal(r.steps.length, 4);
+  assert.deepEqual(r.steps[2].cues, ['जब तक गाजर नरम न हो जाए']);
+});
+
+test('recipe rules: decimals are not sentence breaks', () => {
+  const r = structureFromText('Kheer', 'Ek bartan mein 1.5 litre doodh ubaalo. Phir chawal daalo aur pakao.');
+  assert.equal(r.ingredients.find((i) => i.item.startsWith('Milk'))?.amount, '1.5 litre');
+  assert.equal(r.steps.length, 2);
+});
+
+test('recipe rules: in "jab X tab Y" only X is the cue', () => {
+  const r = structureFromText('Poha', 'Do cup poha dho lo. Rai daalo, jab rai chatakne lage tab pyaaz daalo.');
+  assert.deepEqual(r.steps[1].cues, ['jab rai chatakne lage']);
+  assert.equal(r.ingredients.find((i) => i.item.includes('poha'))?.amount, 'Do cup');
 });

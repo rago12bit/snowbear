@@ -82,6 +82,8 @@ const schema = a
         videoKey: a.string(),
         /** StructuredRecipe from shared/recipe.ts */
         recipe: a.json(),
+        /** What the cook said, typed, dictated or transcribed */
+        transcript: a.string(),
         error: a.string(),
         owner: a.string(),
       })
@@ -156,10 +158,11 @@ const schema = a
         a.handler.custom({ dataSource: a.ref('Need'), entry: './fulfilNeed.js' }),
       ]),
 
-    // Starts transcription after an upload; failures mark the recipe FAILED and reach the app.
+    // Starts work on a recipe: transcribes the upload, or structures text the
+    // user typed or dictated. Failures mark the recipe FAILED and reach the app.
     startRecipe: a
       .mutation()
-      .arguments({ recipeId: a.id().required() })
+      .arguments({ recipeId: a.id().required(), transcript: a.string() })
       .returns(a.boolean())
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(recipeStart)),

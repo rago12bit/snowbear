@@ -36,6 +36,10 @@ agentFn.addToRolePolicy(
   }),
 );
 
+// recipe-start hands typed or dictated recipes straight to the agent.
+agentFn.grantInvoke(startFn);
+backend.recipeStart.addEnvironment('AGENT_FUNCTION', agentFn.functionName);
+
 // Run the agent whenever one of our transcription jobs finishes.
 new Rule(Stack.of(agentFn), 'TranscribeDone', {
   eventPattern: {

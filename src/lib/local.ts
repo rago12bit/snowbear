@@ -5,6 +5,7 @@
 import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
 import { assessGround, cleanestHours, haversineKm, type Reading } from '../../shared/air';
 import { flagVagueness, type StructuredRecipe } from '../../shared/recipe';
+import { structureFromText } from '../../shared/recipe-rules';
 import { buildAirForecast, type FogPoint } from '../../shared/forecast';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
@@ -286,8 +287,22 @@ export function createLocalClient() {
     mutations: {
       claimBundle: async (args: { bundleId: string }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
-      startRecipe: async ({ recipeId }: { recipeId: string }) => {
-        patch('Recipe', { id: recipeId, status: 'TRANSCRIBING' });
+      startRecipe: async ({ recipeId, transcript }: { recipeId: string; transcript?: string }) => {
+        const words = transcript?.trim();
+        if (!words) {
+          patch('Recipe', { id: recipeId, status: 'TRANSCRIBING' });
+          return { data: true, errors: undefined };
+        }
+        // Typed or dictated: the same rule-based write-up the backend falls back to.
+        patch('Recipe', { id: recipeId, status: 'STRUCTURING', transcript: words, error: null });
+        setTimeout(() => {
+          const title = table('Recipe').find((r) => r.id === recipeId)?.title ?? 'Recipe';
+          patch('Recipe', {
+            id: recipeId,
+            status: 'READY',
+            recipe: JSON.stringify(flagVagueness(structureFromText(String(title), words))),
+          });
+        }, 1200);
         return { data: true, errors: undefined };
       },
     },

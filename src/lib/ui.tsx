@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -51,6 +51,10 @@ const inputClass = 'w-full rounded-lg border border-line bg-white px-2.5 py-1.5 
 
 export const Input = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input {...props} className={cx(inputClass, props.className)} />
+);
+
+export const TextArea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
+  <textarea {...props} className={cx(inputClass, 'min-h-32 leading-relaxed', props.className)} />
 );
 
 export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => (
