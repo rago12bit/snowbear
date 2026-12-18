@@ -3,7 +3,7 @@ import { CheckCircle2, MessageCircle, Plus, RefreshCw, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { toInput, tripFog } from './tripInput';
-import { client, errorText, type Model } from '../../lib/amplify';
+import { client, errorText, localMode, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
@@ -140,6 +140,14 @@ export function FogPage(_: PageProps) {
       </div>
 
       <p className="mt-8 text-xs text-muted">
+        {localMode && (
+          <>
+            {t(
+              'Sample day: the trains, delays and fog here are made up to show how it works. Signed in, fog comes from the live forecast below.',
+              'नमूना दिन: यहाँ की ट्रेनें, देरी और कोहरा दिखाने के लिए बनाए गए हैं। साइन इन करने पर कोहरा नीचे दिए असली पूर्वानुमान से आता है।',
+            )}{' '}
+          </>
+        )}
         {t('Visibility forecasts from', 'दृश्यता का पूर्वानुमान')}{' '}
         <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">
           Open-Meteo.com
