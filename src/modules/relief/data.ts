@@ -1,0 +1,148 @@
+// Everything the Blanket Run reads: the government's night shelters (a public
+// snapshot), and the drives people run here (collection points, requests,
+// donations), plus where you are.
+
+import { useCallback, useEffect, useState } from 'react';
+import { client, type Model } from '../../lib/amplify';
+import type { ItemKind } from '../../../shared/relief';
+
+export type Point = Model<'CollectionPoint'>;
+export type Shelter = Model<'Shelter'>;
+export type Need = Model<'Need'>;
+export type Bundle = Model<'Bundle'>;
+
+/** A night shelter run under the Delhi Urban Shelter Improvement Board. */
+export interface OfficialShelter {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  purpose: string | null;
+  district: string | null;
+  capacity: number;
+  lastNight: number | null;
+  cluster: string | null;
+  agency: string | null;
+  agencyPerson: string | null;
+  agencyPhone: string | null;
+  lat: number;
+  lon: number;
+}
+
+export interface OfficialData {
+  source: string;
+  reportUpdated: string | null;
+  helpline: { tollFree: string; whatsapp: string; controlRoom: string[] };
+  shelters: OfficialShelter[];
+}
+
+/** A shelter on the map, whether from the government list or added by someone here. */
+export interface AnyShelter {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  official?: OfficialShelter;
+  /** Set for shelters someone added here. */
+  own?: Shelter;
+}
+
+let official: Promise<OfficialData | null> | null = null;
+
+export function useOfficialShelters() {
+  const [data, setData] = useState<OfficialData | null>(null);
+  useEffect(() => {
+    official ??= fetch('/shelters.json')
+      .then((r) => (r.ok ? (r.json() as Promise<OfficialData>) : null))
+      .catch(() => null);
+    let alive = true;
+    void official.then((d) => alive && setData(d));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return data;
+}
+
+// Claims run through a custom mutation, which doesn't fire model subscriptions,
+// so this polls instead of using observeQuery.
+export function useReliefData() {
+  const [state, setState] = useState({ points: [] as Point[], shelters: [] as Shelter[], needs: [] as Need[], bundles: [] as Bundle[] });
+  const reload = useCallback(async () => {
+    const [p, s, n, b] = await Promise.all([
+      client.models.CollectionPoint.list({ limit: 500 }),
+      client.models.Shelter.list({ limit: 500 }),
+      client.models.Need.list({ limit: 500 }),
+      client.models.Bundle.list({ limit: 1000 }),
+    ]);
+    setState({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+  }, []);
+  useEffect(() => {
+    void reload();
+    const t = setInterval(reload, 10_000);
+    return () => clearInterval(t);
+  }, [reload]);
+  return { ...state, reload };
+}
+
+export type Here = { lat: number; lon: number; real: boolean };
+// Connaught Place, until the browser says otherwise.
+const CITY_CENTRE: Here = { lat: 28.6315, lon: 77.2167, real: false };
+
+/** Where you are, if you allow it; the city centre if not. */
+export function useHere() {
+  const [here, setHere] = useState<Here>(CITY_CENTRE);
+  const [state, setState] = useState<'idle' | 'asking' | 'found' | 'denied'>('idle');
+  const ask = useCallback(() => {
+    if (!navigator.geolocation) return setState('denied');
+    setState('asking');
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setHere({ lat: p.coords.latitude, lon: p.coords.longitude, real: true });
+        setState('found');
+      },
+      () => setState('denied'),
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
+    );
+  }, []);
+  // Ask quietly once if permission was already given before.
+  useEffect(() => {
+    navigator.permissions
+      ?.query({ name: 'geolocation' as PermissionName })
+      .then((p) => p.state === 'granted' && ask())
+      .catch(() => undefined);
+  }, [ask]);
+  return { here, state, ask };
+}
+
+export const KINDS: ItemKind[] = ['blanket', 'jacket', 'sweater', 'socks', 'cap', 'other'];
+export const KIND_LABEL: Record<ItemKind, string> = { blanket: 'Blankets', jacket: 'Jackets', sweater: 'Sweaters', socks: 'Socks', cap: 'Caps', other: 'Other' };
+
+export const plural = (n: number, kind: string) => `${n} ${kind === 'socks' ? (n === 1 ? 'pair of socks' : 'pairs of socks') : kind === 'other' ? (n === 1 ? 'item' : 'items') : n === 1 ? kind : `${kind}s`}`;
+
+/** Beds that were empty last night, a fair guess at tonight. */
+export const freeBeds = (s: OfficialShelter) => (s.lastNight == null ? null : Math.max(0, s.capacity - s.lastNight));
+
+const TYPE_LABEL: Record<string, string> = {
+  'RCC BUILDING': 'Building',
+  'PORTA CABIN': 'Porta cabin',
+  'SPECIAL DRIVE': 'Special drive',
+  'TEMPORARY BUILDING': 'Temporary building',
+  TENT: 'Winter tent',
+};
+export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t;
+
+/** Who a shelter takes, in plain words, from DUSIB's purpose field. */
+export function whoFor(purpose: string | null, name: string): 'women' | 'families' | 'men' | 'special' | 'general' {
+  const p = `${purpose ?? ''} ${name}`.toLowerCase();
+  if (/women|ladies|female|mahila/.test(p)) return 'women';
+  if (/family|families|child/.test(p)) return 'families';
+  if (/drug|de-?addiction|handicap|disab|special|recovery|tb|patient/.test(p)) return 'special';
+  if (/\bmen\b|male/.test(p)) return 'men';
+  return 'general';
+}
+export const WHO_LABEL = { women: 'Women', families: 'Families and children', men: 'Men', special: 'Special care', general: 'Everyone' } as const;
+
+export const tel = (n: string) => `tel:${n.replace(/[^\d+]/g, '')}`;
+export const directionsTo = (to: { lat: number; lon: number }, from?: { lat: number; lon: number }) =>
+  `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lon}` : ''}&destination=${to.lat},${to.lon}`;

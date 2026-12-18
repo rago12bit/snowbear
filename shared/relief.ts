@@ -27,12 +27,20 @@ export interface Place {
   lon: number;
 }
 
+/**
+ * Clothes handed in at the shelter itself, against one of its requests. These
+ * never pass through a pickup, so they aren't in the request's fulfilled count.
+ */
+export function droppedAtShelter(need: Need, bundles: Bundle[]): number {
+  return bundles.filter((b) => b.status === 'DELIVERED' && b.needId === need.id && b.pointId === need.shelterId).reduce((sum, b) => sum + b.quantity, 0);
+}
+
 /** Quantity still uncovered: asked for, minus delivered, minus pickups already on the way. */
 export function remainingNeed(need: Need, bundles: Bundle[]): number {
   const onTheWay = bundles
     .filter((b) => b.status === 'CLAIMED' && b.needId === need.id)
     .reduce((sum, b) => sum + b.quantity, 0);
-  return Math.max(0, need.quantity - need.fulfilled - onTheWay);
+  return Math.max(0, need.quantity - need.fulfilled - droppedAtShelter(need, bundles) - onTheWay);
 }
 
 export interface Suggestion {
