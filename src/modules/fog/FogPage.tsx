@@ -115,6 +115,7 @@ export function FogPage(_: PageProps) {
         label: at.trainNo,
         color: at.color,
         idle: !at.moving,
+        rank: { missed: 0, tight: 1, safe: 2 }[live.level],
       },
     ];
   });

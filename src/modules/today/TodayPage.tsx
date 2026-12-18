@@ -262,6 +262,7 @@ export function TodayPage({ goTo }: PageProps) {
             label: at.trainNo,
             color: at.color,
             idle: !at.moving,
+            rank: { missed: 0, tight: 1, safe: 2 }[live.level],
             title: at.moving
               ? t(`${at.trainNo} on the way${late}`, `${at.trainNo} रास्ते में${late}`)
               : t(`Waiting for ${at.trainNo}`, `${at.trainNo} का इंतज़ार`),

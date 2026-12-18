@@ -230,10 +230,11 @@ body {
   }
 }
 
-/* A moving train: a small tag with a lamp, centred on its position. */
+/* A moving train: a small tag with a lamp, centred on its position, or
+   nudged beside it (--dx, --dy) when stations or other trains crowd it. */
 .mover {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px)));
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -252,6 +253,23 @@ body {
   border-radius: 9999px;
   background: var(--c);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.mover-leader {
+  position: absolute;
+  left: 0;
+  top: -1px;
+  height: 2px;
+  transform-origin: 0 50%;
+  background: var(--color-ink);
+}
+.mover-at {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  background: var(--c);
+  border: 2px solid var(--color-ink);
 }
 .mover-idle {
   background: var(--color-card);

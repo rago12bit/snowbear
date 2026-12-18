@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
-import { divIcon, latLngBounds, type DivIcon } from 'leaflet';
+import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
 
 export interface Pin {
@@ -43,21 +43,107 @@ export interface Mover {
   /** Dimmed while waiting rather than moving. */
   idle?: boolean;
   title?: string;
+  /**
+   * Set on trains: the tag steps aside from stations and other trains when
+   * they crowd it, placed in this order (lowest first, drawn on top). Without
+   * it the tag sits right on its spot, as the air badges do on their ground.
+   */
+  rank?: number;
 }
 
 const icons = new Map<string, DivIcon>();
-function moverIcon(m: Mover) {
-  const key = `${m.label}|${m.color}|${m.idle ? 1 : 0}`;
+function moverIcon(m: Mover, [dx, dy]: Offset = [0, 0]) {
+  const key = `${m.label}|${m.color}|${m.idle ? 1 : 0}|${dx}|${dy}`;
   let icon = icons.get(key);
   if (!icon) {
+    const moved = dx || dy;
     icon = divIcon({
       className: '',
       iconSize: [0, 0],
-      html: `<div class="mover${m.idle ? ' mover-idle' : ''}" style="--c:${m.color}"><span class="mover-dot"></span>${m.label}</div>`,
+      html:
+        (moved ? leader(m.label, dx, dy) + `<span class="mover-at" style="--c:${m.color}"></span>` : '') +
+        `<div class="mover${m.idle ? ' mover-idle' : ''}" style="--c:${m.color}${moved ? `;--dx:${dx}px;--dy:${dy}px` : ''}"><span class="mover-dot"></span>${m.label}</div>`,
     });
     icons.set(key, icon);
   }
   return icon;
+}
+
+/** A short line from a nudged tag back to its train's spot. */
+function leader(label: string, dx: number, dy: number) {
+  const { w, h } = tagSize(label);
+  const x = Math.min(Math.max(0, dx - w / 2), dx + w / 2);
+  const y = Math.min(Math.max(0, dy - h / 2), dy + h / 2);
+  return `<span class="mover-leader" style="width:${Math.hypot(x, y).toFixed(1)}px;transform:rotate(${Math.atan2(y, x).toFixed(3)}rad)"></span>`;
+}
+
+type Offset = [number, number];
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+/** A train tag's size in pixels, near enough: lamp, padding and tabular digits. */
+const tagSize = (label: string) => ({ w: 26 + label.length * 7.4, h: 20 });
+
+/**
+ * Where each ranked tag goes, as an offset from its train: on the spot if
+ * that's clear, else beside, above or below, whichever covers the least of
+ * the stations and the tags already placed. A tag that's clear keeps its
+ * side, so a gliding train doesn't flicker between spots.
+ */
+function placeTags(map: LeafletMap, movers: Mover[], pins: Pin[], last: Map<string, Offset>) {
+  const z = map.getZoom();
+  const boxes: Box[] = pins
+    .filter((p) => !groupable(p))
+    .map((p) => {
+      const c = map.project([p.lat, p.lon], z);
+      const r = (p.radius ?? 6) + 3;
+      return { x0: c.x - r, y0: c.y - r, x1: c.x + r, y1: c.y + r };
+    });
+  const out = new Map<string, Offset>();
+  for (const m of movers.filter((x) => x.rank !== undefined).sort((a, b) => a.rank! - b.rank!)) {
+    const c = map.project([m.lat, m.lon], z);
+    const { w, h } = tagSize(m.label);
+    const gx = Math.round(w / 2 + 8);
+    const gy = Math.round(h / 2 + 8);
+    const box = ([dx, dy]: Offset): Box => ({ x0: c.x + dx - w / 2, y0: c.y + dy - h / 2, x1: c.x + dx + w / 2, y1: c.y + dy + h / 2 });
+    const cost = (o: Offset) => boxes.reduce((n, b) => n + overlap(box(o), b), 0);
+    const spots: Offset[] = [[0, 0], [gx, 0], [-gx, 0], [0, -gy], [0, gy], [gx, -gy], [-gx, -gy], [gx, gy], [-gx, gy]];
+    const kept = last.get(m.id);
+    let best: Offset = kept && cost(kept) === 0 ? kept : spots[0];
+    if (cost(best) > 0) {
+      let least = Infinity;
+      for (const o of spots) {
+        const n = cost(o);
+        if (n < least) [best, least] = [o, n];
+        if (n === 0) break;
+      }
+    }
+    out.set(m.id, best);
+    boxes.push(box(best));
+  }
+  return out;
+}
+
+/** Train tags and air badges, re-placed when the zoom changes. */
+function Movers({ movers, pins }: { movers: Mover[]; pins: Pin[] }) {
+  const map = useMap();
+  const [, setZoom] = useState(map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const last = useRef(new Map<string, Offset>());
+  const placed = placeTags(map, movers, pins, last.current);
+  last.current = placed;
+  return (
+    <>
+      {movers.map((m) => (
+        <Marker key={m.id} position={[m.lat, m.lon]} icon={moverIcon(m, placed.get(m.id))} zIndexOffset={1000 + (m.rank !== undefined ? 100 - m.rank : 0)} keyboard={false}>
+          {m.title && (
+            <Tooltip direction="top" offset={[0, -14]}>
+              {m.title}
+            </Tooltip>
+          )}
+        </Marker>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -407,15 +493,7 @@ export function MapView({
         <GroupedPins pins={pins} />
       </Pane>
       <StaticLayers pins={pins} lines={lines} />
-      {movers.map((m) => (
-        <Marker key={m.id} position={[m.lat, m.lon]} icon={moverIcon(m)} zIndexOffset={1000} keyboard={false}>
-          {m.title && (
-            <Tooltip direction="top" offset={[0, -14]}>
-              {m.title}
-            </Tooltip>
-          )}
-        </Marker>
-      ))}
+      <Movers movers={movers} pins={pins} />
       {picked && <PickPin at={picked} onMove={(p) => onPick?.(p)} />}
     </MapContainer>
   );
