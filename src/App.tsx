@@ -170,7 +170,8 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       {/* Phone: bottom tab bar */}
       <nav
         aria-label={t('Sections', 'विभाग')}
-        className="glass fixed inset-x-0 bottom-0 z-[1100] grid grid-cols-6 border-t border-white/70 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        style={{ gridTemplateColumns: `repeat(${TABS.length}, minmax(0, 1fr))` }}
+        className="glass fixed inset-x-0 bottom-0 z-[1100] grid border-t border-white/70 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {TABS.map((x) => (
           <button
