@@ -11,7 +11,24 @@ const found = import.meta.glob('../../amplify_outputs.json', { eager: true, impo
 const outputs = Object.values(found)[0] as Parameters<typeof Amplify.configure>[0] | undefined;
 if (outputs) Amplify.configure(outputs);
 
-export const localMode = !outputs;
+// Demo: the same in-browser client with a seeded winter day, so anyone can
+// try the app without an account. Turned on by ?demo, remembered for the tab.
+const DEMO_KEY = 'sb-demo';
+if (new URLSearchParams(location.search).has('demo')) sessionStorage.setItem(DEMO_KEY, '1');
+export const demoMode = sessionStorage.getItem(DEMO_KEY) === '1';
+
+export function startDemo() {
+  sessionStorage.setItem(DEMO_KEY, '1');
+  location.assign(`${location.pathname}?demo`);
+}
+export function leaveDemo() {
+  sessionStorage.removeItem(DEMO_KEY);
+  location.assign(location.pathname);
+}
+
+export const localMode = !outputs || demoMode;
+/** True when a real AWS backend is configured (whether or not we're in the demo). */
+export const hasBackend = !!outputs;
 
 type Client = ReturnType<typeof generateClient<Schema>>;
 export const client: Client = localMode ? (createLocalClient() as unknown as Client) : generateClient<Schema>();

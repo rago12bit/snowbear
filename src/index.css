@@ -1,26 +1,92 @@
 @import 'tailwindcss';
 @import 'leaflet/dist/leaflet.css';
+@import '@fontsource-variable/anek-devanagari/wdth.css';
 
+/*
+ * Warm paper, ink text, and a quiet map. Status is the only thing that
+ * glows: railway signal green and red, and sodium-lamp amber for "tight".
+ */
 @theme {
   --color-paper: #f6f4ef;
+  --color-card: #fffdf8;
+  --color-line: #e3dfd6;
   --color-ink: #1f2a37;
   --color-muted: #6b7280;
-  --color-line: #e3dfd6;
   --color-frost: #dbe7f0;
   --color-fog: #8a9bb0;
-  --color-ember: #c2562f;
-  --color-pine: #2f6b4f;
-  --color-saffron: #d99a1e;
-  --font-display: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+
+  --color-go: #2f8a5f;
+  --color-stop: #cf4a3c;
+  --color-sodium: #e0921f;
+  --color-sodium-ink: #8a5300;
+
+  --font-sans: 'Anek Devanagari Variable', system-ui, sans-serif;
+}
+
+/* Board type: condensed and heavy, like a platform departure board. */
+@utility board {
+  font-stretch: 78%;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 0.98;
+  font-variant-numeric: tabular-nums;
 }
 
 html,
 body {
   background: var(--color-paper);
   color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
 }
 
 .leaflet-container {
-  border-radius: 0.75rem;
+  background: #eceae4;
   font: inherit;
+}
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  color: var(--color-ink);
+}
+.leaflet-control-attribution {
+  font-size: 10px;
+}
+.leaflet-tooltip,
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgb(31 42 55 / 0.14);
+}
+.leaflet-popup-content {
+  margin: 12px 14px;
+  font-size: 14px;
+}
+
+[data-amplify-authenticator] {
+  --amplify-colors-brand-primary-80: var(--color-ink);
+  --amplify-colors-brand-primary-90: #2c3b4d;
+  --amplify-colors-brand-primary-100: #3a4b60;
+  --amplify-colors-font-interactive: var(--color-ink);
+  --amplify-components-tabs-item-active-color: var(--color-ink);
+  --amplify-components-tabs-item-active-border-color: var(--color-ink);
+  --amplify-fonts-default-variable: var(--font-sans);
+  --amplify-fonts-default-static: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Mute the base map to paper and ink, so only our signals carry colour. */
+.leaflet-tile-pane {
+  filter: grayscale(1) sepia(0.18) contrast(0.88) brightness(1.06);
 }

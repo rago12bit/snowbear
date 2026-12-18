@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ChefHat } from 'lucide-react';
 import type { StructuredRecipe } from '../../../shared/recipe';
-import { client, errorText, mediaUrl, parseJson, uploadRecording, type Model } from '../../lib/amplify';
+import { client, errorText, parseJson, uploadRecording, type Model } from '../../lib/amplify';
 import { dictationSupported, useDictation } from '../../lib/dictation';
+import { Screen } from '../../lib/layout';
 import type { PageProps } from '../../lib/nav';
-import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, TextArea, cx } from '../../lib/ui';
+import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, Signal, TextArea, cx, type Tone } from '../../lib/ui';
+import { CookMode } from './CookMode';
 
 type Recipe = Model<'Recipe'>;
 
-const STATUS: Record<string, { text: string; tone: 'muted' | 'tight' | 'safe' | 'missed' }> = {
-  UPLOADING: { text: 'Uploading', tone: 'muted' },
-  TRANSCRIBING: { text: 'Listening', tone: 'tight' },
+const STATUS: Record<string, { text: string; tone: Tone }> = {
+  UPLOADING: { text: 'Uploading', tone: 'neutral' },
+  TRANSCRIBING: { text: 'Listening to the recording', tone: 'tight' },
   STRUCTURING: { text: 'Writing it up', tone: 'tight' },
-  READY: { text: 'Ready', tone: 'safe' },
-  FAILED: { text: 'Failed', tone: 'missed' },
+  READY: { text: 'Ready to cook', tone: 'safe' },
+  FAILED: { text: 'Could not finish', tone: 'missed' },
 };
 
 export function KitchenPage(_: PageProps) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [cooking, setCooking] = useState<Recipe | null>(null);
 
   useEffect(() => {
     const sub = client.models.Recipe.observeQuery().subscribe({ next: ({ items }) => setRecipes([...items]) });
@@ -25,129 +28,80 @@ export function KitchenPage(_: PageProps) {
   }, []);
 
   const sorted = [...recipes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const cookData = cooking && parseJson<StructuredRecipe>(cooking.recipe);
 
   return (
-    <>
+    <Screen>
       <PageHeader
         title="Kitchen"
-        lede="Record someone cooking and talking you through it. Get back steps a first-timer can follow, with the cues that matter and the 'thoda sa' moments flagged so you know what to ask."
+        lede="Record someone cooking and talking you through it. Get steps a first-timer can follow, with the cues that matter and every “thoda sa” flagged so you know what to ask."
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-        <div className="space-y-4">
+        <div className="space-y-3">
           {sorted.length === 0 && <Empty>No recipes yet. Upload a cooking video, or type or speak one, to start.</Empty>}
           {sorted.map((r) => (
-            <RecipeCard key={r.id} recipe={r} open={openId === r.id} onToggle={() => setOpenId(openId === r.id ? null : r.id)} />
+            <RecipeCard key={r.id} recipe={r} onCook={() => setCooking(r)} />
           ))}
         </div>
         <AddRecipe />
       </div>
-    </>
+      {cooking && cookData && <CookMode recipe={cookData} cook={cooking.cook} videoKey={cooking.videoKey} onClose={() => setCooking(null)} />}
+    </Screen>
   );
 }
 
-function RecipeCard({ recipe, open, onToggle }: { recipe: Recipe; open: boolean; onToggle: () => void }) {
+function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) {
   const status = STATUS[recipe.status ?? 'UPLOADING'];
   const data = parseJson<StructuredRecipe>(recipe.recipe);
-  const video = useRef<HTMLVideoElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open || !recipe.videoKey || src) return;
-    mediaUrl(recipe.videoKey).then(setSrc);
-  }, [open, recipe.videoKey, src]);
-
-  const seek = (sec?: number) => {
-    if (sec == null || !video.current) return;
-    video.current.currentTime = sec;
-    void video.current.play();
-  };
+  const asks = data ? data.ingredients.filter((i) => i.vague).length + data.steps.reduce((n, s) => n + s.askTheCook.length, 0) : 0;
+  const stale =
+    (recipe.status === 'TRANSCRIBING' || recipe.status === 'STRUCTURING') && Date.now() - Date.parse(recipe.updatedAt) > 10 * 60_000;
 
   return (
-    <Card>
-      <button className="flex w-full items-start justify-between gap-2 text-left" onClick={onToggle}>
-        <div>
-          <h3 className="font-display text-lg">{data?.title || recipe.title}</h3>
-          {recipe.cook && <p className="text-sm text-muted">as cooked by {recipe.cook}</p>}
-        </div>
-        <Badge tone={status.tone}>{status.text}</Badge>
-      </button>
-      {recipe.status === 'FAILED' && (
-        <>
-          <ErrorNote message={recipe.error} />
-          <RetryWithWords recipeId={recipe.id} />
-        </>
-      )}
-      {(recipe.status === 'TRANSCRIBING' || recipe.status === 'STRUCTURING') &&
-        Date.now() - Date.parse(recipe.updatedAt) > 10 * 60_000 && (
-          <>
-            <p className="mt-2 text-sm text-muted">This is taking longer than usual. Something may have gone wrong.</p>
-            <RetryWithWords recipeId={recipe.id} />
-          </>
-        )}
-      {open && (
-        <div className="mt-4 space-y-5">
-          {src && <video ref={video} src={src} controls className="w-full rounded-lg bg-ink" />}
-          {data ? (
-            <>
-              {data.method === 'rules' && (
-                <p className="rounded-lg bg-paper px-3 py-2 text-xs text-muted">
-                  Written up with simple rules because the AI model isn't available right now. Steps keep the
-                  cook's own words; ingredients and cues are picked out automatically.
-                </p>
-              )}
-              <section>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Ingredients</h4>
-                <ul className="grid gap-1 sm:grid-cols-2">
-                  {data.ingredients.map((i, n) => (
-                    <li key={n} className="text-sm">
-                      {i.item}
-                      {i.amount ? <span className="text-muted"> · {i.amount}</span> : null}
-                      {i.vague && <span className="ml-2"><Badge tone="tight">ask how much</Badge></span>}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-              <section>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Steps</h4>
-                <ol className="space-y-3">
-                  {data.steps.map((s) => (
-                    <li key={s.order} className="flex gap-3">
-                      <span className="font-display text-xl text-fog">{s.order}</span>
-                      <div className="flex-1">
-                        <p>{s.instruction}</p>
-                        {s.cues.length > 0 && (
-                          <p className="mt-1 text-sm text-pine">Look for: {s.cues.join('; ')}</p>
-                        )}
-                        {s.askTheCook.length > 0 && (
-                          <p className="mt-1 flex flex-wrap gap-1 text-sm">
-                            {s.askTheCook.map((q) => (
-                              <Badge key={q} tone="tight">ask: “{q}”</Badge>
-                            ))}
-                          </p>
-                        )}
-                        {s.startSec != null && src && (
-                          <button className="mt-1 text-xs underline" onClick={() => seek(s.startSec)}>
-                            Watch this step
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-              {recipe.transcript && (
-                <details className="text-sm">
-                  <summary className="cursor-pointer text-muted">What was said</summary>
-                  <p className="mt-2 whitespace-pre-wrap">{recipe.transcript}</p>
-                </details>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-muted">The recipe appears here once it is ready.</p>
+    <article className="rounded-2xl border border-line bg-card p-4">
+      <div className="flex items-start gap-3">
+        <span className="mt-2">
+          <Signal tone={status.tone} size={9} pulse={status.tone === 'tight' && !stale} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="board text-[26px]">{data?.title || recipe.title}</h3>
+          <p className="mt-1 text-sm text-muted">
+            {status.text}
+            {recipe.cook ? `, as ${recipe.cook} makes it` : ''}
+          </p>
+          {data && (
+            <p className="mt-2 text-sm">
+              {data.steps.length} steps, {data.ingredients.length} ingredients
+              {asks > 0 && <span className="font-semibold text-sodium-ink">, {asks} things to ask</span>}
+              {data.method === 'rules' && <span className="text-muted">. Written up without AI</span>}
+            </p>
           )}
         </div>
+        {recipe.status === 'READY' && data && (
+          <Button onClick={onCook} className="shrink-0">
+            <ChefHat size={16} /> Cook
+          </Button>
+        )}
+      </div>
+      {recipe.status === 'FAILED' && (
+        <div className="mt-3">
+          <ErrorNote message={recipe.error} />
+          <RetryWithWords recipeId={recipe.id} />
+        </div>
       )}
-    </Card>
+      {stale && (
+        <div className="mt-3">
+          <p className="text-sm text-muted">This is taking longer than usual.</p>
+          <RetryWithWords recipeId={recipe.id} />
+        </div>
+      )}
+      {recipe.transcript && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted">What was said</summary>
+          <p className="mt-2 whitespace-pre-wrap">{recipe.transcript}</p>
+        </details>
+      )}
+    </article>
   );
 }
 
@@ -191,7 +145,7 @@ function WordsBox({ value, onChange }: { value: string; onChange: (v: string) =>
           >
             {dictation.listening ? 'Stop dictating' : 'Dictate'}
           </Button>
-          {dictation.listening && <span className="text-xs text-ember">Listening…</span>}
+          {dictation.listening && <span className="text-xs text-stop">Listening…</span>}
         </div>
       ) : (
         <span className="block text-xs text-muted">Type or paste it. Dictation works in Chrome, Edge and Safari.</span>
@@ -299,7 +253,7 @@ function AddRecipe() {
 
   return (
     <Card className="h-fit">
-      <h2 className="font-display text-lg">Add a recipe</h2>
+      <h2 className="board text-lg">Add a recipe</h2>
       <div className="mt-3 grid grid-cols-2 rounded-lg border border-line p-0.5 text-sm" role="tablist">
         {(
           [
