@@ -107,5 +107,5 @@ export function useTonightLows(places: ({ id: string } & LatLon)[]) {
   return lows;
 }
 
-/** How hard tonight bites: below 6 °C is harsh for anyone sleeping out. */
-export const coldTone = (c: number) => (c <= 6 ? 'missed' : c <= 10 ? 'tight' : 'safe');
+/** How hard tonight bites, on IMD's plains scale: cold at 10 °C or under, a cold wave at 4 °C or under. */
+export const coldTone = (c: number) => (c <= 4 ? 'missed' : c <= 10 ? 'tight' : 'safe');

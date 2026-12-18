@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { BedDouble, Building2, ChevronLeft, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
 import type { ItemKind } from '../../../shared/relief';
 import { SIGNAL, clock, cx } from '../../lib/ui';
-import { KINDS, KIND_LABEL, WHO_LABEL, directionsTo, freeBeds, plural, tel, typeLabel, whoFor, type AnyShelter } from './data';
+import { coldLevel } from '../../../shared/relief';
+import { KINDS, KIND_LABEL, WHO_LABEL, bedsTonight, directionsTo, plural, tel, typeLabel, whoFor, type AnyShelter } from './data';
 import { coldTone, type Cold, type Road } from './extras';
 
 /** "Step 2 of 3", with the steps as dots. */
@@ -154,10 +155,12 @@ export function ColdPill({ cold }: { cold?: Cold }) {
       style={{ background: `color-mix(in srgb, ${SIGNAL[tone]} 13%, white)`, color: SIGNAL[tone] }}
       title={`Lowest before 9 am, around ${clock(cold.at)}`}
     >
-      <Thermometer size={12} /> {cold.low}°C tonight
+      <Thermometer size={12} /> {cold.low}°C tonight{coldLevel(cold.low) !== 'none' && coldLevel(cold.low) !== 'cold' ? `, ${coldLevel(cold.low)}` : ''}
     </span>
   );
 }
+
+export const chanceText = (c: number) => (c > 0.99 ? 'Over 99%' : c < 0.01 ? 'Under 1%' : `${Math.round(c * 100)}%`);
 
 export const km = (n: number) => (n < 1 ? `${Math.round(n * 1000)} m` : `${n < 10 ? n.toFixed(1) : Math.round(n)} km`);
 
@@ -189,9 +192,8 @@ export function ShelterDetail({
   updated?: string | null;
 }) {
   const o = shelter.official;
-  const free = o ? freeBeds(o) : null;
+  const odds = o ? bedsTonight(o, cold?.low) : null;
   const who = o ? whoFor(o.purpose, o.name) : null;
-  const fullness = o && o.lastNight != null ? Math.min(1, o.lastNight / Math.max(1, o.capacity)) : null;
   const TypeIcon = o?.type === 'TENT' ? Tent : Building2;
 
   return (
@@ -218,19 +220,37 @@ export function ShelterDetail({
 
       {o && (
         <div className="mt-4 rounded-2xl border border-line bg-card p-3.5">
-          <div className="flex items-baseline justify-between text-sm">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="flex items-center gap-1.5 font-medium">
               <BedDouble size={15} className="text-ice" /> {o.capacity} beds
             </span>
-            <span className="text-muted">
-              {o.lastNight != null ? `${o.lastNight} slept here last night` : 'Last night not reported'}
-              {free != null && free > 0 && <b className="text-go">, about {free} free</b>}
-            </span>
+            {odds ? (
+              <b style={{ color: SIGNAL[odds.chance >= 0.8 ? 'safe' : odds.chance >= 0.4 ? 'tight' : 'missed'] }}>{chanceText(odds.chance)} chance of a bed tonight</b>
+            ) : (
+              <span className="text-muted">Occupancy not reported</span>
+            )}
           </div>
-          {fullness != null && (
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
-              <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${fullness * 100}%`, background: fullness > 0.9 ? SIGNAL.missed : fullness > 0.6 ? SIGNAL.tight : SIGNAL.safe }} />
+          {o.nights && o.nights.some((n) => n != null) && (
+            <div className="mt-2.5 flex h-10 items-end gap-1" role="img" aria-label="Guests on each of the last 7 nights">
+              {o.nights.map((n, i) => (
+                <div key={i} className="flex flex-1 flex-col items-center justify-end" title={n == null ? 'Not reported' : `${n} of ${o.capacity}`}>
+                  <div
+                    className="w-full rounded-t-[3px]"
+                    style={{
+                      height: `${n == null ? 4 : Math.max(6, Math.min(100, (n / Math.max(1, o.capacity)) * 100))}%`,
+                      background: n == null ? 'var(--color-line)' : n / o.capacity > 0.9 ? SIGNAL.missed : n / o.capacity > 0.6 ? SIGNAL.tight : SIGNAL.safe,
+                      opacity: i === o.nights!.length - 1 ? 1 : 0.65,
+                    }}
+                  />
+                </div>
+              ))}
             </div>
+          )}
+          {odds && (
+            <p className="mt-1.5 text-xs text-muted">
+              {odds.nights > 1 ? `Last ${odds.nights} nights: ${odds.low} to ${odds.high} guests` : `${o.lastNight} guests last night`}. Tonight about {odds.expected}
+              {cold && cold.low <= 10 ? ', a few more than usual for the cold' : ''}, so about {odds.free} free.
+            </p>
           )}
         </div>
       )}

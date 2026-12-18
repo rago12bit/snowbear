@@ -2,6 +2,7 @@
 // snapshot), and the drives people run here (collection points, requests,
 // donations), plus where you are.
 
+import { bedOdds } from '../../../shared/relief';
 import { useCallback, useEffect, useState } from 'react';
 import { client, type Model } from '../../lib/amplify';
 import type { ItemKind } from '../../../shared/relief';
@@ -21,6 +22,8 @@ export interface OfficialShelter {
   district: string | null;
   capacity: number;
   lastNight: number | null;
+  /** Guests on each of the last 7 nights, oldest first. */
+  nights?: (number | null)[];
   cluster: string | null;
   agency: string | null;
   agencyPerson: string | null;
@@ -121,7 +124,8 @@ export const KIND_LABEL: Record<ItemKind, string> = { blanket: 'Blankets', jacke
 export const plural = (n: number, kind: string) => `${n} ${kind === 'socks' ? (n === 1 ? 'pair of socks' : 'pairs of socks') : kind === 'other' ? (n === 1 ? 'item' : 'items') : n === 1 ? kind : `${kind}s`}`;
 
 /** Beds that were empty last night, a fair guess at tonight. */
-export const freeBeds = (s: OfficialShelter) => (s.lastNight == null ? null : Math.max(0, s.capacity - s.lastNight));
+/** Chance of a bed tonight from the last nights and tonight's low. */
+export const bedsTonight = (s: OfficialShelter, low?: number) => bedOdds(s.capacity, s.nights, s.lastNight, low);
 
 const TYPE_LABEL: Record<string, string> = {
   'RCC BUILDING': 'Building',

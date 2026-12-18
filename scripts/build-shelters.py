@@ -79,7 +79,9 @@ for k, start in enumerate(starts):
     name = text(re.search(r'spop\(\d+\)">(.*?)</a>', row, re.S).group(1))
     capacity = int(text(cells[3]) or 0)
     nums = [text(c) for c in cells[4:]]
-    last_night = next((int(n) for n in reversed(nums[1::2]) if n.isdigit()), None)
+    # Day and night counts for 7 days, oldest first; keep the nights.
+    nights = [int(n) if n.isdigit() else None for n in nums[1::2]][:7]
+    last_night = next((n for n in reversed(nights) if n is not None), None)
     popup = re.search(r'<div id="sp\d+".*?</table>', row, re.S)
     agency = person = phone = None
     cluster = None
@@ -98,6 +100,7 @@ for k, start in enumerate(starts):
             'type': type_at(start),
             'capacity': capacity,
             'lastNight': last_night,
+            'nights': nights,
             'cluster': cluster,
             'agency': agency or None,
             'agencyPerson': person or None,
