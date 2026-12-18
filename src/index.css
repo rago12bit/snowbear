@@ -113,6 +113,7 @@ body {
 }
 .leaflet-control-attribution {
   font-size: 10px;
+  border-top-left-radius: 6px;
 }
 .leaflet-tooltip,
 .leaflet-popup-content-wrapper {
@@ -155,6 +156,14 @@ body {
 /* Wash the base map in ice blue, so only our signals carry warm colour. */
 .leaflet-tile-pane {
   filter: grayscale(1) sepia(0.35) hue-rotate(168deg) saturate(1.5) contrast(0.86) brightness(1.1);
+}
+
+/* Phone: the map runs under the sheet, so lift its credit to ride just above the sheet's edge. */
+.map-sheet .leaflet-bottom {
+  bottom: var(--sheet-h, 0px);
+}
+.map-sheet.settled .leaflet-bottom {
+  transition: bottom 300ms ease-out;
 }
 
 /* Time slider */

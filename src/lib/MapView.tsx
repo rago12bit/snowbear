@@ -222,6 +222,10 @@ const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; 
   );
 });
 
+/** English labels everywhere (OpenStreetMap's own tiles label places in local scripts). */
+const ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; tiles &copy; Esri, HERE, Garmin, USGS';
+
 export function MapView({
   pins,
   lines = [],
@@ -270,8 +274,9 @@ export function MapView({
       zoomControl={!fill}
     >
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution={ATTRIBUTION}
+        url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
+        maxZoom={18}
       />
       <AutoResize />
       {fit && !focus && <FitTo points={all} padBottom={padBottom} padTop={padTop} />}

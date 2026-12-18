@@ -98,13 +98,17 @@ export function MapSheet({
   };
 
   return (
-    <div ref={box} className="relative min-h-[calc(100dvh-112px)] flex-1 overflow-hidden">
+    <div
+      ref={box}
+      className={cx('map-sheet relative min-h-[calc(100dvh-112px)] flex-1 overflow-hidden', drag === null && 'settled')}
+      style={{ '--sheet-h': `${height}px` } as React.CSSProperties}
+    >
       <div className="absolute inset-0">{map(SNAPS[initial] * boxH + 20)}</div>
       {overlay && <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] p-3">{overlay}</div>}
       {floor && (
         <div
           className={cx('absolute inset-x-3 z-[550]', drag === null && 'transition-[bottom] duration-300 ease-out')}
-          style={{ bottom: height + 10, opacity: height > boxH * 0.75 ? 0 : 1 }}
+          style={{ bottom: height + 22, opacity: height > boxH * 0.75 ? 0 : 1 }}
         >
           {floor}
         </div>
