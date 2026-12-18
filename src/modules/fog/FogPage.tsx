@@ -569,6 +569,9 @@ function Timeline({
   const frozen = useRef<typeof live_range | null>(null);
   const [, redraw] = useState(0);
   const { start, end } = frozen.current ?? live_range;
+  // Glide on taps and presets; follow the finger exactly while dragging.
+  const dragging = frozen.current !== null;
+  const m = dragging ? '' : 'tl-move';
   const frac = (at: number) => Math.min(1, Math.max(0, (at - start) / (end - start)));
   const x = (at: number) => `${frac(at) * 100}%`;
   const w = (a: number, b: number) => `${Math.max(0, frac(b) - frac(a)) * 100}%`;
@@ -620,7 +623,7 @@ function Timeline({
 
   const flag = (at: number, top: boolean, time: string, label: string, strong?: boolean) => (
     <div
-      className="absolute"
+      className={cx('absolute', m)}
       style={{
         left: x(at),
         transform: `translateX(-${frac(at) * 100}%)`,
@@ -681,17 +684,17 @@ function Timeline({
           {...scrub}
         >
           {/* stems from the flags to the track */}
-          <div className="absolute top-0 h-1/2 w-px bg-ink/30" style={{ left: x(likely) }} />
-          <div className="absolute bottom-0 h-1/2 w-px bg-ink/30" style={{ left: x(dep) }} />
+          <div className={cx('absolute top-0 h-1/2 w-px bg-ink/30', m)} style={{ left: x(likely) }} />
+          <div className={cx('absolute bottom-0 h-1/2 w-px bg-ink/30', m)} style={{ left: x(dep) }} />
           <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-line" />
-          {now >= start && now <= end && <div className="absolute inset-y-1 w-0 border-l border-dashed border-ink/50" style={{ left: x(now) }} title={t('Now', 'अभी')} />}
-          {arr > sched && <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/60" style={{ left: x(sched), width: w(sched, arr) }} />}
-          {second && <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80" style={{ left: x(likely), width: w(likely, walked) }} />}
+          {now >= start && now <= end && <div className={cx('absolute inset-y-1 w-0 border-l border-dashed border-ink/50', m)} style={{ left: x(now) }} title={t('Now', 'अभी')} />}
+          <div className={cx('absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/60', m)} style={{ left: x(sched), width: w(sched, Math.max(sched, arr)) }} />
+          {second && <div className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80', m)} style={{ left: x(likely), width: w(likely, walked) }} />}
           {/* the gap that decides it: spare time in the verdict colour, or the shortfall in red */}
           {second &&
             (dep > walked ? (
               <div
-                className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full"
+                className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full', m)}
                 style={{
                   left: x(walked),
                   width: w(walked, dep),
@@ -700,7 +703,7 @@ function Timeline({
               />
             ) : (
               <div
-                className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full"
+                className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full', m)}
                 style={{
                   left: x(dep),
                   width: w(dep, walked),
@@ -711,7 +714,7 @@ function Timeline({
           {/* where the arrival will land 8 times in 10, darkest where it's most likely */}
           {hi > lo && (
             <div
-              className="absolute top-1/2 h-4 -translate-y-1/2 rounded-full transition-[left,width] duration-200"
+              className={cx('absolute top-1/2 h-4 -translate-y-1/2 rounded-full', m)}
               style={{
                 left: x(lo),
                 width: w(lo, hi),
@@ -719,9 +722,9 @@ function Timeline({
               }}
             />
           )}
-          <div className="absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ice-deep" style={{ left: x(likely) }} />
+          <div className={cx('absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ice-deep', m)} style={{ left: x(likely) }} />
           {/* the connection leaves, or the timetable arrival */}
-          <div className={cx('absolute top-1 bottom-1 -translate-x-1/2 rounded-full', second ? 'w-0.5 bg-ink' : 'w-px bg-ink/60')} style={{ left: x(dep) }} />
+          <div className={cx('absolute top-1 bottom-1 -translate-x-1/2 rounded-full', m, second ? 'w-0.5 bg-ink' : 'w-px bg-ink/60')} style={{ left: x(dep) }} />
           {/* the arrival: drag it, or use the arrow keys */}
           <button
             type="button"
@@ -732,7 +735,8 @@ function Timeline({
             aria-valuenow={delay}
             aria-valuetext={t(`${delay} min late`, `${delay} मिनट लेट`)}
             className={cx(
-              'absolute top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-[3px] border-card shadow-md transition-transform active:scale-110 active:cursor-grabbing',
+              'absolute top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-[3px] border-card shadow-md active:scale-110 active:cursor-grabbing',
+              m || 'transition-[scale,background-color] duration-150',
               previewing ? 'bg-sodium' : 'bg-ink',
             )}
             style={{ left: x(arr) }}
@@ -753,7 +757,7 @@ function Timeline({
         {/* time axis */}
         <div className="relative mt-2 h-4 border-t border-line text-xs text-muted tabular-nums">
           {ticks.map((at) => (
-            <span key={at} className="absolute top-0.5 -translate-x-1/2" style={{ left: x(at) }}>
+            <span key={at} className={cx('tl-tick absolute top-0.5 -translate-x-1/2', m)} style={{ left: x(at) }}>
               {shortClock(at)}
             </span>
           ))}

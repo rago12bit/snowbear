@@ -448,3 +448,44 @@ body {
     opacity: 0.35;
   }
 }
+
+/* Train timeline: everything glides together when the delay or scale changes,
+   and follows the finger directly while it is being dragged. */
+.tl-move {
+  transition:
+    left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 300ms ease-out,
+    scale 150ms ease-out;
+}
+.tl-tick {
+  animation: tl-tick-in 320ms ease-out both;
+}
+@keyframes tl-tick-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-move {
+    transition: none;
+  }
+  .tl-tick {
+    animation: none;
+  }
+}
+
+/* Number fields: no browser spinners, and the digits centred in the box
+   (Anek leaves room below Latin letters for Devanagari, so it sits high). */
+.qty-input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  line-height: 1;
+  padding-top: 0.16em;
+}
+.qty-input::-webkit-outer-spin-button,
+.qty-input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
