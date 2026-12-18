@@ -4,8 +4,6 @@
 
 import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
 import { assessGround, categorise, cleanestHours, haversineKm, type Reading } from '../../shared/air';
-import { flagVagueness, type StructuredRecipe } from '../../shared/recipe';
-import { structureFromText } from '../../shared/recipe-rules';
 import { buildAirForecast, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
 
@@ -189,66 +187,6 @@ function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: 
   return { data: patch('Bundle', { id: bundleId, ...next }), errors: undefined };
 }
 
-const SAMPLE_RECIPE: StructuredRecipe = {
-  title: 'Gajar ka halwa',
-  servings: '4 to 5',
-  ingredients: [
-    { item: 'Red Delhi carrots, grated', amount: '1 kg' },
-    { item: 'Full-cream milk', amount: '1 litre' },
-    { item: 'Ghee', amount: 'thoda sa' },
-    { item: 'Sugar', amount: 'andaaz se' },
-    { item: 'Green cardamom, crushed', amount: '4 pods' },
-    { item: 'Khoya', amount: '100 g' },
-    { item: 'Cashews and raisins' },
-  ],
-  steps: [
-    { order: 1, instruction: "Grate the carrots finely. Don't squeeze out the juice; it carries the flavour.", cues: ['Carrots should be bright orange-red, not pale'], askTheCook: [], startSec: 4 },
-    { order: 2, instruction: 'Cook the carrots in milk on medium heat, stirring often.', cues: ['Milk reduces until you can see the bottom of the kadhai when you stir', 'Smells sweet, not scorched'], askTheCook: [], startSec: 31 },
-    { order: 3, instruction: 'Add ghee and keep stirring.', cues: ['Ghee starts to separate at the edges'], askTheCook: ['thoda sa'], startSec: 88 },
-    { order: 4, instruction: 'Add sugar; the mixture will loosen again, cook it back down.', cues: ['Glossy and holds together on the spoon'], askTheCook: ['andaaz se'], startSec: 120 },
-    { order: 5, instruction: 'Crumble in khoya, cardamom, cashews and raisins and cook two more minutes.', cues: ['Khoya melts in and the halwa darkens slightly'], askTheCook: [], startSec: 151 },
-  ],
-};
-
-const SAMPLE_SAAG: StructuredRecipe = {
-  title: 'Sarson ka saag',
-  servings: '6',
-  ingredients: [
-    { item: 'Mustard greens, washed and chopped', amount: '1 kg' },
-    { item: 'Spinach', amount: '250 g' },
-    { item: 'Bathua', amount: 'ek mutthi' },
-    { item: 'Makki ka atta', amount: '2 tablespoons' },
-    { item: 'Green chillies', amount: '3' },
-    { item: 'Ginger and garlic', amount: 'thoda sa' },
-    { item: 'White butter', amount: 'jitna mann ho' },
-    { item: 'Salt', amount: 'swaad anusaar' },
-  ],
-  steps: [
-    { order: 1, instruction: 'Boil the greens with chillies and a little water until completely soft.', cues: ['Stems press flat between your fingers', 'Water has gone dark green'], askTheCook: [] },
-    { order: 2, instruction: 'Mash the greens with a wooden ghotni; leave some texture.', cues: ['Coarse, not a smooth paste'], askTheCook: [] },
-    { order: 3, instruction: 'Whisk in makki ka atta and simmer, stirring, to thicken.', cues: ['No raw-flour smell', 'Saag coats the back of the ladle'], askTheCook: [] },
-    { order: 4, instruction: 'Temper ginger and garlic in ghee and pour over.', cues: ['Garlic just golden at the edges'], askTheCook: ['thoda sa'] },
-    { order: 5, instruction: 'Serve with a lump of white butter on top.', cues: [], askTheCook: ['jitna mann ho'] },
-  ],
-};
-
-const SAMPLE_CHAI: StructuredRecipe = {
-  title: 'Adrak wali chai',
-  servings: '2',
-  ingredients: [
-    { item: 'Water', amount: '1 cup' },
-    { item: 'Milk', amount: '1 cup' },
-    { item: 'Ginger, crushed', amount: 'ek inch' },
-    { item: 'Tea leaves', amount: '2 teaspoons' },
-    { item: 'Sugar', amount: 'andaaz se' },
-  ],
-  steps: [
-    { order: 1, instruction: 'Boil the water with the crushed ginger.', cues: ['Water turns pale yellow and smells sharp'], askTheCook: [] },
-    { order: 2, instruction: 'Add tea leaves and sugar and boil one minute.', cues: ['Deep brown'], askTheCook: ['andaaz se'] },
-    { order: 3, instruction: 'Pour in the milk and let it rise twice before straining.', cues: ['It climbs the pan; lower the flame and let it settle, then again'], askTheCook: [] },
-  ],
-};
-
 function seed() {
   if (table('Trip').length) return;
 
@@ -286,16 +224,6 @@ function seed() {
   insert('Ground', { name: 'Lodhi Garden lawn', lat: 28.5933, lon: 77.2197 });
   insert('Ground', { name: 'Dwarka Sector 11', lat: 28.5921, lon: 77.0460 });
   refreshAir();
-
-  // ---- Kitchen: two written up, one still being written up ----
-  insert('Recipe', { title: 'Gajar ka halwa', cook: 'Dadi', status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_RECIPE)) });
-  insert('Recipe', { title: 'Adrak wali chai', cook: 'Papa', status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_CHAI)) });
-  const saag = insert('Recipe', { title: 'Sarson ka saag', cook: 'Nani', status: 'TRANSCRIBING' });
-  setTimeout(() => patch('Recipe', { id: saag.id, status: 'STRUCTURING' }), 6000);
-  setTimeout(() => {
-    patch('Recipe', { id: saag.id, status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_SAAG)) });
-    insert('Alert', { source: 'kitchen', title: "Nani's sarson ka saag is written up", body: '2 amounts to ask her about: thoda sa, jitna mann ho.', refId: saag.id, read: false });
-  }, 14000);
 
   // ---- Blanket Run: three drop-off points, three shelters, one run under way ----
   const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433 });
@@ -336,28 +264,6 @@ function seed() {
   insert('Alert', { source: 'relief', title: 'Kashmere Gate is short of blankets', body: '15 blankets needed tonight; 43 are waiting at drop-off points.', refId: s2.id, read: false });
 }
 
-/** Pretend upload: keep the file in memory and walk the recipe through its stages. */
-const blobs = new Map<string, string>();
-export async function localUpload(path: string, file: File, onProgress: (pct: number) => void) {
-  for (const pct of [20, 55, 85, 100]) {
-    await new Promise((r) => setTimeout(r, 150));
-    onProgress(pct);
-  }
-  blobs.set(path, URL.createObjectURL(file));
-  const recipeId = path.split('/')[2];
-  setTimeout(() => patch('Recipe', { id: recipeId, status: 'STRUCTURING' }), 2500); // after startRecipe
-  setTimeout(() => {
-    const title = table('Recipe').find((r) => r.id === recipeId)?.title ?? 'Recipe';
-    patch('Recipe', {
-      id: recipeId,
-      status: 'READY',
-      recipe: JSON.stringify(flagVagueness({ ...SAMPLE_RECIPE, title: `${title} (sample output)` })),
-    });
-  }, 5000);
-  return path;
-}
-export const localMediaUrl = (path: string) => blobs.get(path) ?? null;
-
 export function createLocalClient() {
   seed();
   const models = new Proxy({} as Record<string, ReturnType<typeof model>>, {
@@ -372,24 +278,6 @@ export function createLocalClient() {
     mutations: {
       claimBundle: async (args: { bundleId: string }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
-      startRecipe: async ({ recipeId, transcript }: { recipeId: string; transcript?: string }) => {
-        const words = transcript?.trim();
-        if (!words) {
-          patch('Recipe', { id: recipeId, status: 'TRANSCRIBING' });
-          return { data: true, errors: undefined };
-        }
-        // Typed or dictated: the same rule-based write-up the backend falls back to.
-        patch('Recipe', { id: recipeId, status: 'STRUCTURING', transcript: words, error: null });
-        setTimeout(() => {
-          const title = table('Recipe').find((r) => r.id === recipeId)?.title ?? 'Recipe';
-          patch('Recipe', {
-            id: recipeId,
-            status: 'READY',
-            recipe: JSON.stringify(flagVagueness(structureFromText(String(title), words))),
-          });
-        }, 1200);
-        return { data: true, errors: undefined };
-      },
     },
   };
 }
