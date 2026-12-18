@@ -84,7 +84,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
         )}
       </header>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col lg:h-dvh">
         {localMode && (
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-ink px-4 py-2 text-center text-[13px] text-paper">
             {demoMode
@@ -97,7 +97,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
             )}
           </div>
         )}
-        <main className="flex min-h-0 flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] lg:pb-0">
+        <main className="flex min-h-0 flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:pb-0">
           <Page goTo={setTab} />
         </main>
       </div>
