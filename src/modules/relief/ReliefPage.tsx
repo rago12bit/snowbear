@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { CheckCircle2, Navigation, Plus, Undo2, X } from 'lucide-react';
+import { CheckCircle2, Navigation, Pencil, Plus, QrCode, Share2, Thermometer, Trash2, Undo2, X } from 'lucide-react';
 import { remainingNeed, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
-import { Board, Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, Select, cx, type Tone } from '../../lib/ui';
+import { Board, Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, Select, clock, cx, type Tone } from '../../lib/ui';
 import { KIND_HI, useT, type T } from '../../lib/i18n';
+import { coldTone, useRoads, useTonightLows } from './extras';
+import { Poster } from './Poster';
 
 type Point = Model<'CollectionPoint'>;
 type Shelter = Model<'Shelter'>;
@@ -82,7 +84,30 @@ export function ReliefPage(_: PageProps) {
   const shortShelters = new Set(plainNeeds.filter((n) => remainingNeed(n, plainBundles) > 0).map((n) => n.shelterId));
   const stillNeeded = plainNeeds.reduce((s, n) => s + remainingNeed(n, plainBundles), 0);
 
-  const verdict: { tone: Tone; title: string; sub: string } =
+  // Real road routes for every pickup on the map, and how cold each shelter gets tonight.
+  const pairs = [
+    ...suggestions.flatMap((s) => {
+      const b = bundles.find((x) => x.id === s.bundleId);
+      const need = needs.find((n) => n.id === s.needId);
+      const a = b && pointById.get(b.pointId);
+      const z = need && shelterById.get(need.shelterId);
+      return a && z ? [{ id: `s-${s.bundleId}`, from: a, to: z }] : [];
+    }),
+    ...mine.flatMap((b) => {
+      const need = needs.find((n) => n.id === b.needId);
+      const a = pointById.get(b.pointId);
+      const z = need && shelterById.get(need.shelterId);
+      return a && z ? [{ id: `m-${b.id}`, from: a, to: z }] : [];
+    }),
+  ];
+  const routes = useRoads(pairs);
+  const lows = useTonightLows(shelters);
+  const coldest = shelters.filter((x) => lows[x.id]).sort((a, b) => lows[a.id].low - lows[b.id].low)[0];
+  const [posterFor, setPosterFor] = useState<Point | null>(null);
+  const isMine = (owner?: string | null) => !!me && !!owner && (owner === me || owner.startsWith(`${me}::`));
+  const remove = (fn: () => Promise<{ errors?: unknown }>) => act(fn);
+
+  const verdict: { tone: Tone; title: string; sub: string; cold?: boolean } =
     plainNeeds.length === 0
       ? {
           tone: 'neutral',
@@ -97,6 +122,7 @@ export function ReliefPage(_: PageProps) {
           }
         : {
             tone: suggestions.length ? 'tight' : 'missed',
+            cold: true,
             title: t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short`, `${shortShelters.size} रैन बसेरों में अभी कमी`),
             sub: suggestions.length
               ? t(
@@ -109,7 +135,7 @@ export function ReliefPage(_: PageProps) {
   const pins: Pin[] = [
     ...points.map((p) => {
       const stock = bundles.filter((b) => b.pointId === p.id && b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
-      return { id: p.id, lat: p.lat, lon: p.lon, label: t(`${p.name}: ${stock} items waiting`, `${p.name}: ${stock} चीज़ें रखी हैं`), color: '#1f2a37', radius: 8 };
+      return { id: p.id, lat: p.lat, lon: p.lon, label: t(`${p.name}: ${stock} items waiting`, `${p.name}: ${stock} चीज़ें रखी हैं`), color: '#0f2140', radius: 8 };
     }),
     ...shelters.map((s) => ({
       id: s.id,
@@ -128,14 +154,25 @@ export function ReliefPage(_: PageProps) {
       const a = b && pointById.get(b.pointId);
       const z = need && shelterById.get(need.shelterId);
       return a && z
-        ? [{ id: `s-${s.bundleId}`, points: [[a.lat, a.lon], [z.lat, z.lon]] as [number, number][], color: SIGNAL.tight, dashed: true, weight: 3, label: `${plural(s.quantity, s.kind, t)}, ${s.distanceKm} ${t('km', 'किमी')}` }]
+        ? [
+            {
+              id: `s-${s.bundleId}`,
+              points: routes[`s-${s.bundleId}`]?.points ?? ([[a.lat, a.lon], [z.lat, z.lon]] as [number, number][]),
+              color: SIGNAL.tight,
+              dashed: true,
+              weight: 3,
+              label: `${plural(s.quantity, s.kind, t)}, ${routes[`s-${s.bundleId}`] ? `${routes[`s-${s.bundleId}`].km} km by road` : `${s.distanceKm} km`}`,
+            },
+          ]
         : [];
     }),
     ...mine.flatMap((b) => {
       const need = needs.find((n) => n.id === b.needId);
       const a = pointById.get(b.pointId);
       const z = need && shelterById.get(need.shelterId);
-      return a && z ? [{ id: `m-${b.id}`, points: [[a.lat, a.lon], [z.lat, z.lon]] as [number, number][], color: '#1f2a37', weight: 4, label: t('Your pickup', 'आपका पिकअप') }] : [];
+      return a && z
+        ? [{ id: `m-${b.id}`, points: routes[`m-${b.id}`]?.points ?? ([[a.lat, a.lon], [z.lat, z.lon]] as [number, number][]), color: '#1b4fa3', weight: 4, flow: true, label: 'Your pickup' }]
+        : [];
     }),
   ];
 
@@ -175,7 +212,20 @@ export function ReliefPage(_: PageProps) {
       <ErrorNote message={error} />
 
       <div className="mt-5">
-        <Board tone={verdict.tone} sub={verdict.sub}>
+        <Board
+          tone={verdict.tone}
+          sub={
+            <>
+              {verdict.sub}
+              {coldest && (
+                <span className="mt-1 flex items-center gap-1.5">
+                  <Thermometer size={14} className="text-ice" />
+                  Coldest tonight: {coldest.name}, {lows[coldest.id].low}°C around {clock(lows[coldest.id].at)}.
+                </span>
+              )}
+            </>
+          }
+        >
           {verdict.title}
         </Board>
       </div>
@@ -191,7 +241,8 @@ export function ReliefPage(_: PageProps) {
                 <p className="text-lg font-semibold">{plural(b.quantity, b.kind, t)}</p>
                 <p className="mt-0.5 text-sm text-muted">
                   {from?.name}
-                  {to ? t(` to ${to.name}`, ` से ${to.name}`) : ''}
+                  {to ? ` to ${to.name}` : ''}
+                  {routes[`m-${b.id}`] && `, ${routes[`m-${b.id}`].km} km, about ${routes[`m-${b.id}`].min} min by road`}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button onClick={() => release(b.id, true)}>
@@ -233,7 +284,11 @@ export function ReliefPage(_: PageProps) {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{plural(s.quantity, s.kind, t)}</p>
                   <p className="text-sm text-muted">
-                    {t(`${s.pointName} to ${s.shelterName}, ${s.distanceKm} km`, `${s.pointName} से ${s.shelterName}, ${s.distanceKm} किमी`)}
+                    {s.pointName} to {s.shelterName},{' '}
+                    {routes[`s-${s.bundleId}`] ? `${routes[`s-${s.bundleId}`].km} km, about ${routes[`s-${s.bundleId}`].min} min by road` : `${s.distanceKm} km`}
+                    {lows[needs.find((n) => n.id === s.needId)?.shelterId ?? ''] && (
+                      <span className="whitespace-nowrap">, {lows[needs.find((n) => n.id === s.needId)!.shelterId].low}°C tonight</span>
+                    )}
                   </p>
                 </div>
                 <Button onClick={() => claim(s.bundleId, s.needId)}>{t("I'll take it", 'मेरे ज़िम्मे')}</Button>
@@ -248,22 +303,68 @@ export function ReliefPage(_: PageProps) {
           <Empty>{t('No shelters added yet.', 'अभी कोई रैन बसेरा नहीं जोड़ा गया।')}</Empty>
         ) : (
           <div className="space-y-4">
-            {shelters.map((s) => {
-              const own = plainNeeds.filter((n) => n.shelterId === s.id);
-              return (
-                <div key={s.id}>
-                  <p className="flex items-center gap-2 font-semibold">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe }} />
-                    {s.name}
-                  </p>
-                  {own.length === 0 ? (
-                    <p className="mt-1 text-sm text-muted">{t('No requests.', 'कोई माँग नहीं।')}</p>
-                  ) : (
-                    own.map((n) => <NeedBar key={n.id} need={n} bundles={plainBundles} />)
-                  )}
-                </div>
-              );
-            })}
+            {[...shelters]
+              .sort((a, b) => Number(shortShelters.has(b.id)) - Number(shortShelters.has(a.id)) || (lows[a.id]?.low ?? 99) - (lows[b.id]?.low ?? 99))
+              .map((s) => {
+                const own = plainNeeds.filter((n) => n.shelterId === s.id);
+                const cold = lows[s.id];
+                const short = own.map((n) => ({ n, left: remainingNeed(n, plainBundles) })).filter((x) => x.left > 0);
+                return (
+                  <div key={s.id} className="rounded-2xl border border-line bg-card p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe }} />
+                      <PlaceName
+                        name={s.name}
+                        editable={isMine(s.owner)}
+                        onRename={(name) => act(() => client.models.Shelter.update({ id: s.id, name }))}
+                      />
+                      {cold && (
+                        <span
+                          className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                          style={{ background: `color-mix(in srgb, ${SIGNAL[coldTone(cold.low)]} 14%, white)`, color: SIGNAL[coldTone(cold.low)] }}
+                          title={`Lowest before 9 am, around ${clock(cold.at)}`}
+                        >
+                          <Thermometer size={12} /> {cold.low}°C tonight
+                        </span>
+                      )}
+                    </div>
+                    {own.length === 0 ? (
+                      <p className="mt-1 text-sm text-muted">{t('No requests.', 'कोई माँग नहीं।')}</p>
+                    ) : (
+                      own.map((n) => (
+                        <NeedBar
+                          key={n.id}
+                          need={n}
+                          bundles={plainBundles}
+                          editable={isMine(needs.find((x) => x.id === n.id)?.owner)}
+                          onChange={(quantity) => act(() => client.models.Need.update({ id: n.id, quantity }))}
+                          onRemove={() => remove(() => client.models.Need.delete({ id: n.id }))}
+                        />
+                      ))
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      {short.length > 0 && (
+                        <a
+                          className="inline-flex items-center gap-1.5 font-medium text-ice-deep hover:underline"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={`https://wa.me/?text=${encodeURIComponent(
+                            `${s.name} still needs ${short.map((x) => plural(x.left, x.n.kind, t)).join(', ')}${cold ? `. It drops to ${cold.low}°C tonight` : ''}. Can you help? Drop warm clothes at a collection point or pick up a load.`,
+                          )}`}
+                        >
+                          <Share2 size={14} /> Share what's needed
+                        </a>
+                      )}
+                      <a className="inline-flex items-center gap-1.5 font-medium text-ice-deep hover:underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`}>
+                        <Navigation size={14} /> Find it
+                      </a>
+                      {isMine(s.owner) && (
+                        <ConfirmDelete label="shelter" onConfirm={() => remove(() => client.models.Shelter.delete({ id: s.id }))} />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
           </div>
         )}
       </Section>
@@ -276,8 +377,14 @@ export function ReliefPage(_: PageProps) {
             {points.map((p) => {
               const here = bundles.filter((b) => b.pointId === p.id && b.status !== 'DELIVERED');
               return (
-                <div key={p.id}>
-                  <p className="font-semibold">{p.name}</p>
+                <div key={p.id} className="rounded-2xl border border-line bg-card p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PlaceName name={p.name} editable={isMine(p.owner)} onRename={(name) => act(() => client.models.CollectionPoint.update({ id: p.id, name }))} />
+                    <button type="button" onClick={() => setPosterFor(p)} className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-ice-deep hover:underline">
+                      <QrCode size={14} /> Poster
+                    </button>
+                    {isMine(p.owner) && <ConfirmDelete label="point" onConfirm={() => remove(() => client.models.CollectionPoint.delete({ id: p.id }))} />}
+                  </div>
                   {here.length === 0 ? (
                     <p className="mt-1 text-sm text-muted">{t('Nothing waiting.', 'कुछ नहीं रखा।')}</p>
                   ) : (
@@ -288,9 +395,16 @@ export function ReliefPage(_: PageProps) {
                           {b.status === 'CLAIMED' ? (
                             <span className="text-muted">{b.claimedBy === me ? t('Yours', 'आपका') : t('Someone is on it', 'कोई ले जा रहा है')}</span>
                           ) : (
-                            <button className="font-semibold underline underline-offset-2" onClick={() => claim(b.id)}>
-                              {t('Claim', 'ज़िम्मा लें')}
-                            </button>
+                            <>
+                              {isMine(b.owner) && (
+                                <button className="text-muted hover:text-stop" aria-label="Remove this donation" title="Remove this donation" onClick={() => remove(() => client.models.Bundle.delete({ id: b.id }))}>
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                              <button className="font-semibold text-ice-deep underline underline-offset-2" onClick={() => claim(b.id)}>
+                                {t('Claim', 'ज़िम्मा लें')}
+                              </button>
+                            </>
                           )}
                         </li>
                       ))}
@@ -341,7 +455,68 @@ export function ReliefPage(_: PageProps) {
           {adding === 'need' && <NeedForm shelters={shelters} onDone={() => (setAdding(null), void reload())} />}
         </div>
       </Section>
+      {posterFor && (
+        <Poster
+          point={posterFor}
+          needs={plainNeeds
+            .map((n) => ({ n, left: remainingNeed(n, plainBundles) }))
+            .filter((x) => x.left > 0)
+            .map((x) => `${plural(x.left, x.n.kind, t)} for ${shelterById.get(x.n.shelterId)?.name ?? 'a shelter'}`)}
+          onClose={() => setPosterFor(null)}
+        />
+      )}
     </MapSheet>
+  );
+}
+
+/** A place's name, renamable in place by whoever added it. */
+function PlaceName({ name, editable, onRename }: { name: string; editable: boolean; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  if (editing)
+    return (
+      <form
+        className="reveal flex min-w-0 flex-1 gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setEditing(false);
+          if (value.trim() && value !== name) onRename(value.trim());
+        }}
+      >
+        <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="min-h-9 py-1" aria-label="Name" />
+        <Button type="submit" className="min-h-9 px-3 text-sm">
+          Save
+        </Button>
+      </form>
+    );
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+      <span className="min-w-0">{name}</span>
+      {editable && (
+        <button type="button" onClick={() => (setValue(name), setEditing(true))} className="rounded p-1 text-muted hover:bg-frost hover:text-ink" aria-label={`Rename ${name}`}>
+          <Pencil size={13} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function ConfirmDelete({ label, onConfirm }: { label: string; onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  return asking ? (
+    <span className="reveal inline-flex items-center gap-2 text-sm">
+      Delete this {label}?
+      <button type="button" className="font-semibold text-stop hover:underline" onClick={onConfirm}>
+        Delete
+      </button>
+      <button type="button" className="text-muted hover:underline" onClick={() => setAsking(false)}>
+        Keep
+      </button>
+    </span>
+  ) : (
+    <button type="button" onClick={() => setAsking(true)} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-stop">
+      <Trash2 size={14} /> Delete
+    </button>
   );
 }
 
@@ -355,15 +530,57 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Delivered, on the way, and still missing, as one bar. */
-function NeedBar({ need, bundles }: { need: PlainNeed; bundles: PlainBundle[] }) {
+function NeedBar({
+  need,
+  bundles,
+  editable,
+  onChange,
+  onRemove,
+}: {
+  need: PlainNeed;
+  bundles: PlainBundle[];
+  editable?: boolean;
+  onChange?: (quantity: number) => void;
+  onRemove?: () => void;
+}) {
   const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [qty, setQty] = useState(String(need.quantity));
   const remaining = remainingNeed(need, bundles);
   const onWay = Math.max(0, need.quantity - need.fulfilled - remaining);
   const pct = (n: number) => `${(Math.min(n, need.quantity) / need.quantity) * 100}%`;
   return (
     <div className="mt-2">
       <div className="flex items-baseline justify-between text-sm">
-        <span>{t(`${plural(need.quantity, need.kind, t)} asked`, `${plural(need.quantity, need.kind, t)} माँगे`)}</span>
+        {editing ? (
+          <form
+            className="reveal flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setEditing(false);
+              const n = Math.max(1, Math.round(Number(qty)));
+              if (n !== need.quantity) onChange?.(n);
+            }}
+          >
+            <Input autoFocus type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className="min-h-8 w-20 py-0.5" aria-label="How many are needed" />
+            <span className="text-muted">{need.kind === 'socks' ? 'pairs of socks' : `${need.kind}s`}</span>
+            <button type="submit" className="font-semibold text-ice-deep">
+              Save
+            </button>
+            <button type="button" className="text-stop" onClick={onRemove}>
+              Remove
+            </button>
+          </form>
+        ) : (
+          <span className="flex items-center gap-1">
+            {plural(need.quantity, need.kind, t)} asked
+            {editable && (
+              <button type="button" onClick={() => (setQty(String(need.quantity)), setEditing(true))} className="rounded p-1 text-muted hover:bg-frost hover:text-ink" aria-label="Change this request">
+                <Pencil size={12} />
+              </button>
+            )}
+          </span>
+        )}
         <span className={cx('tabular-nums', remaining > 0 ? 'font-semibold text-stop' : 'text-go')}>
           {remaining > 0
             ? t(`${remaining} still needed`, `${remaining} और चाहिए`)

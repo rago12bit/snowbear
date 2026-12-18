@@ -66,7 +66,7 @@ export function MapSheet({
           {overlay && <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] p-4">{overlay}</div>}
           {floor && <div className="absolute inset-x-6 bottom-6 z-[500]">{floor}</div>}
         </div>
-        <aside className="min-h-0 overflow-y-auto border-l border-line bg-paper px-6 py-7">{children}</aside>
+        <aside className="glass min-h-0 overflow-y-auto border-l border-white/80 px-6 py-7">{children}</aside>
       </div>
     );
   }
@@ -111,7 +111,7 @@ export function MapSheet({
       )}
       <section
         className={cx(
-          'absolute inset-x-0 bottom-0 z-[600] flex flex-col rounded-t-[22px] border-t border-line bg-paper shadow-[0_-10px_30px_rgb(31_42_55/0.12)]',
+          'glass glass-strong absolute inset-x-0 bottom-0 z-[600] flex flex-col rounded-t-[22px] border-t border-white shadow-[0_-10px_30px_rgb(15_33_64/0.12)]',
           drag === null && 'transition-[height] duration-300 ease-out',
         )}
         style={{ height }}
@@ -138,7 +138,7 @@ export function MapSheet({
 /** The one-line headline that floats on the map. */
 export function Headline({ children, tone }: { children: ReactNode; tone?: 'go' | 'stop' | 'sodium' }) {
   return (
-    <div className="pointer-events-auto inline-flex max-w-[calc(100%-8px)] items-center gap-2.5 rounded-2xl border border-line bg-card/95 px-3.5 py-2.5 shadow-[0_6px_20px_rgb(31_42_55/0.10)] backdrop-blur">
+    <div className="pointer-events-auto inline-flex max-w-[calc(100%-8px)] items-center gap-2.5 rounded-2xl border border-line bg-card/95 px-3.5 py-2.5 shadow-[0_6px_20px_rgb(15_33_64/0.10)] backdrop-blur">
       {tone && (
         <span
           className="h-2.5 w-2.5 shrink-0 rounded-full"

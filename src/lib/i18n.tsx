@@ -5,7 +5,11 @@ export type Lang = 'en' | 'hi';
 export type T = (en: string, hi: string) => string;
 
 const KEY = 'sb-lang';
-const initial = (): Lang => (localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en');
+// The app shows English only; Hindi strings stay beside the English for later.
+const initial = (): Lang => {
+  localStorage.removeItem(KEY);
+  return 'en';
+};
 
 const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: T }>({
   lang: 'en',
@@ -39,30 +43,6 @@ export function agoT(t: T, iso?: string | null) {
   return t(`${h} h ago`, `${h} घंटे पहले`);
 }
 
-/** The हिं / EN switch. */
-export function LangSwitch({ className }: { className?: string }) {
-  const { lang, setLang } = useLang();
-  return (
-    <div role="group" aria-label="Language / भाषा" className={`inline-flex rounded-full border border-line bg-card p-0.5 text-sm ${className ?? ''}`}>
-      {(
-        [
-          ['en', 'EN'],
-          ['hi', 'हिं'],
-        ] as const
-      ).map(([l, label]) => (
-        <button
-          key={l}
-          onClick={() => setLang(l)}
-          aria-pressed={lang === l}
-          lang={l}
-          className={`min-w-9 rounded-full px-2.5 py-1 font-semibold ${lang === l ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Hindi for the phrases Amplify's sign-in form shows (it ships no Hindi of its own). */
 export const SIGN_IN_HINDI: Record<string, string> = {

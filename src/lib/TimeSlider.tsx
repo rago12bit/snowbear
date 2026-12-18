@@ -96,7 +96,7 @@ export function TimeSlider({
           : '';
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-line bg-card/95 px-3 py-2.5 shadow-[0_6px_20px_rgb(31_42_55/0.12)] backdrop-blur">
+    <div className="flex items-center gap-3 rounded-2xl border border-line bg-card/95 px-3 py-2.5 shadow-[0_6px_20px_rgb(15_33_64/0.12)] backdrop-blur">
       <button
         onClick={() => setPlaying(!playing)}
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-paper"

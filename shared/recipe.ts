@@ -17,7 +17,7 @@ export interface StructuredRecipe {
   ingredients: { item: string; amount?: string; vague?: boolean }[];
   steps: RecipeStep[];
   /** 'ai' when a language model wrote it up, 'rules' for the model-free fallback. */
-  method?: 'ai' | 'rules';
+  method?: 'ai' | 'rules' | 'cooklang' | 'edited';
 }
 
 // Hindi, Hinglish and English phrases that stand in for a real measurement.

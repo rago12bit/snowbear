@@ -120,21 +120,21 @@ export function AirChart({
         </defs>
         {/* band guides at 60 (satisfactory) and 120 (poor) */}
         {[60, 120, 250].filter((g) => g < max).map((g) => (
-          <line key={g} x1="0" x2={W} y1={y(g)} y2={y(g)} stroke="rgb(31 42 55 / 0.12)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+          <line key={g} x1="0" x2={W} y1={y(g)} y2={y(g)} stroke="rgb(15 33 64 / 0.12)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
         ))}
         <path d={area} fill={`url(#${id}-fill)`} opacity="0.35" />
         <path d={line} fill="none" stroke={`url(#${id}-fill)`} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
         {/* now */}
-        <line x1={x(now)} x2={x(now)} y1="0" y2={HT} stroke="rgb(31 42 55 / 0.45)" strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
+        <line x1={x(now)} x2={x(now)} y1="0" y2={HT} stroke="rgb(15 33 64 / 0.45)" strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
         {/* the chosen hour */}
-        <line x1={x(sel)} x2={x(sel)} y1="0" y2={HT} stroke="#1f2a37" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <line x1={x(sel)} x2={x(sel)} y1="0" y2={HT} stroke="#0f2140" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
       </svg>
       {/* the dot sits outside the stretched SVG so it stays round */}
       <div className="relative -mt-28 h-28 pointer-events-none">
         {v !== undefined && (
           <span
             className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card shadow"
-            style={{ left: `${frac * 100}%`, top: `${(y(v) / HT) * 100}%`, background: cat ? BAND_COLOR[cat] : '#1f2a37' }}
+            style={{ left: `${frac * 100}%`, top: `${(y(v) / HT) * 100}%`, background: cat ? BAND_COLOR[cat] : '#0f2140' }}
           />
         )}
       </div>
