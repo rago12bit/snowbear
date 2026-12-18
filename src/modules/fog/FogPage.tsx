@@ -14,7 +14,7 @@ import type { CrowdDelay } from '../../../shared/crowd';
 import { client, errorText, localMode, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { useRailPaths } from '../../lib/rail';
-import { Headline, MapSheet } from '../../lib/layout';
+import { Headline, MapSheet, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
 import type { PageProps } from '../../lib/nav';
@@ -365,32 +365,8 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         {v.title}
       </Board>
 
-      <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
-      <Workings trip={trip} live={shown} previewing={preview !== null} reportedAt={assessedFirst.delayUpdatedAt} byRiders={fromRiders?.riders ?? 0} />
-
-      {preview !== null && preview !== trip.first.delayMin && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
-          <span className="min-w-0 flex-1">
-            {preview === 0
-              ? t(`What if ${trip.first.trainNo} is on time?`, `अगर ${trip.first.trainNo} समय पर हो तो?`)
-              : t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
-          </span>
-          <Button className="!min-h-9" onClick={() => report(preview)}>
-            {preview === 0 ? t('Report on time', 'समय पर दर्ज करें') : t(`Report ${preview} min late`, `${preview} मिनट लेट दर्ज करें`)}
-          </Button>
-          <Button variant="quiet" className="!min-h-9" onClick={() => setPreview(null)}>
-            {t('Reset', 'वापस')}
-          </Button>
-        </div>
-      )}
-
-      {fog.length > 0 ? (
-        <FogStations fog={fog} />
-      ) : (
-        !trip.fogCheckedAt && <p className="mt-3 text-xs text-muted">{t('Visibility forecast arrives with the next check.', 'दृश्यता का पूर्वानुमान अगली जाँच में आएगा।')}</p>
-      )}
-
-      <div className="mt-5">
+      {/* The thing a rider does most, so it sits right under the verdict. */}
+      <div className="mt-4">
         <p className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
           <span className="font-medium">{t(`${trip.first.trainNo} running late?`, `${trip.first.trainNo} लेट है?`)}</span>
           {trip.first.delayUpdatedAt && (
@@ -406,7 +382,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         )}
         <p className="mt-1.5 text-xs text-muted">
           {t(
-            "Indian Railways has no public live feed, so riders keep each other posted: tell Snowbear how late it is, from the train, the platform display or NTES, and everyone tracking this train gets it. The range widens the longer it's been since the last report.",
+            'Indian Railways has no public live feed, so riders keep each other posted: your report reaches everyone tracking this train.',
             'रेलवे का कोई सार्वजनिक लाइव फ़ीड नहीं है, इसलिए देरी यहाँ बताइए: ट्रेन, प्लैटफ़ॉर्म डिस्प्ले या NTES से। बाकी हिसाब स्नोबेयर करेगा।',
           )}
         </p>
@@ -434,6 +410,32 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         </p>
         <ErrorNote message={error} />
       </div>
+
+      <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
+      <Workings trip={trip} live={shown} previewing={preview !== null} reportedAt={assessedFirst.delayUpdatedAt} byRiders={fromRiders?.riders ?? 0} />
+
+      {preview !== null && preview !== trip.first.delayMin && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">
+            {preview === 0
+              ? t(`What if ${trip.first.trainNo} is on time?`, `अगर ${trip.first.trainNo} समय पर हो तो?`)
+              : t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
+          </span>
+          <Button className="!min-h-9" onClick={() => report(preview)}>
+            {preview === 0 ? t('Report on time', 'समय पर दर्ज करें') : t(`Report ${preview} min late`, `${preview} मिनट लेट दर्ज करें`)}
+          </Button>
+          <Button variant="quiet" className="!min-h-9" onClick={() => setPreview(null)}>
+            {t('Reset', 'वापस')}
+          </Button>
+        </div>
+      )}
+
+      {fog.length > 0 ? (
+        <FogStations fog={fog} />
+      ) : (
+        !trip.fogCheckedAt && <p className="mt-3 text-xs text-muted">{t('Visibility forecast arrives with the next check.', 'दृश्यता का पूर्वानुमान अगली जाँच में आएगा।')}</p>
+      )}
+
 
       <div className="mt-4 flex flex-wrap gap-2">
         <a
@@ -796,6 +798,7 @@ function Workings({
   /** How many other riders the figure comes from; 0 when it's this rider's own. */
   byRiders: number;
 }) {
+  const desktop = useIsDesktop();
   const t = useT();
   const { p10, p50, p90 } = live.arrival;
   const rows: { label: string; value?: string; tone?: 'later' | 'sooner' }[] = [];
@@ -843,7 +846,8 @@ function Workings({
       )
     : t(`Most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`, `सबसे संभावित ${at(p50)}, 10 में 8 बार ${at(p10)} से ${at(p90)} के बीच।`);
   return (
-    <details className="group mt-3 rounded-2xl border border-line bg-card/70 px-4 py-3" open>
+    // Open on desktop; on a phone it starts closed so the trip itself fits on screen.
+    <details className="group mt-3 rounded-2xl border border-line bg-card/70 px-4 py-3" open={desktop}>
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
         {t('How this is worked out', 'यह कैसे निकाला')}
         <ChevronDown size={16} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
