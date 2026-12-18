@@ -21,11 +21,11 @@ export const bandTone = (c: Category | 'unknown'): Tone =>
 
 export const istClock = (iso: string) =>
   new Date(iso)
-    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
     .replace(':00', '')
     .toUpperCase();
 
-const istDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).getUTCDate();
+const istDay = (iso: string) => new Date(iso).getDate();
 
 export function windowLabel(start: string, end: string, t: T = en) {
   const today = istDay(start) === istDay(new Date().toISOString());

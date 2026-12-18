@@ -106,7 +106,13 @@ function checkTrips() {
     if (shouldAlert(previous, r.level)) {
       insert('Alert', {
         source: 'fog',
-        title: r.level === 'missed' ? 'Connection at risk' : 'Connection getting tight',
+        title: !trip.second
+          ? r.level === 'missed'
+            ? 'Train running late'
+            : 'Train may run late'
+          : r.level === 'missed'
+            ? 'Connection at risk'
+            : 'Connection getting tight',
         body: r.message,
         refId: trip.id,
         read: false,

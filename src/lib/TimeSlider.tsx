@@ -5,22 +5,22 @@ import { useLang, type Lang } from './i18n';
 
 export const HOURS = 24;
 
-/** The clock time `offset` hours from `start`, in IST: "Sat 5:40 AM" or "शनि सुबह 5:40". Whole hours drop the ":00". */
+/** The clock time `offset` hours from `start`, on this device's clock: "Sat 5:40 AM" or "शनि सुबह 5:40". Whole hours drop the ":00". */
 export function slotLabel(start: number, offset: number, lang: Lang = 'en') {
   const now = Math.abs(offset) < 5 / 60;
   if (now) return lang === 'hi' ? 'अभी' : 'Now';
   // Round to ten minutes; finer than that reads as noise while playing.
   const ms = Math.round((start + offset * 3_600_000) / 600_000) * 600_000;
-  const ist = new Date(ms + 5.5 * 3_600_000);
-  const h = ist.getUTCHours();
-  const m = ist.getUTCMinutes();
+  const local = new Date(ms);
+  const h = local.getHours();
+  const m = local.getMinutes();
   const clock = `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
   if (lang === 'hi') {
-    const day = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'][ist.getUTCDay()];
+    const day = ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'][local.getDay()];
     const part = h < 4 ? 'रात' : h < 12 ? 'सुबह' : h < 17 ? 'दोपहर' : h < 20 ? 'शाम' : 'रात';
     return `${day} ${part} ${clock}${m ? '' : ' बजे'}`;
   }
-  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ist.getUTCDay()];
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][local.getDay()];
   return `${day} ${clock} ${h < 12 ? 'AM' : 'PM'}`;
 }
 

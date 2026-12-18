@@ -23,9 +23,10 @@ export interface Alternative {
 
 export interface ConnectionInput {
   first: Leg;
-  second: Leg;
+  /** The connecting train. Missing for a direct train. */
+  second?: Leg | null;
   /** Minutes needed to change platforms at the interchange. */
-  transferMin: number;
+  transferMin?: number | null;
   alternatives?: Alternative[];
   /** Forecast visibility along the first leg (origin at departure, interchange at arrival). */
   fog?: FogPoint[];
@@ -42,11 +43,16 @@ export interface ConnectionAssessment {
   /** The worst fog forecast on the first leg, if any. */
   worstFog?: FogPoint & { level: string };
   nextOption?: Alternative & { bufferMin: number };
+  /** Direct trains only: expected minutes late at the destination. */
+  lateMin?: number;
   message: string;
 }
 
 const MIN = 60_000;
 const TIGHT_THRESHOLD_MIN = 10;
+/** Direct trains: "may run late" once the worst case passes this, "running late" past the next. */
+const DIRECT_DOUBT_MIN = 30;
+const DIRECT_LATE_MIN = 60;
 
 const minutes = (a: number, b: number) => Math.round((a - b) / MIN);
 
@@ -62,11 +68,9 @@ export function staleness(leg: Pick<Leg, 'delayUpdatedAt'>, now: Date): number {
 }
 
 export function assessConnection(input: ConnectionInput, now = new Date()): ConnectionAssessment {
-  const { first, second, transferMin } = input;
+  const { first, second } = input;
+  const transferMin = input.transferMin ?? 0;
   const arrival = Date.parse(first.scheduledArr) + (first.delayMin ?? 0) * MIN;
-  const departure = Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN;
-
-  const bufferMin = minutes(departure, arrival) - transferMin;
   // Only the incoming train's doubt hurts us; a late second train helps.
   // Forecast fog only adds doubt while no fresh delay report covers it.
   const worst = (input.fog ?? []).reduce<FogPoint | undefined>(
@@ -77,6 +81,20 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
   const reportDoubt = staleness(first, now);
   const uncertaintyMin = reportDoubt === 0 ? 0 : Math.min(40, reportDoubt + fogDoubt);
   const worstFog = worst && fogLevel(worst.visibilityM) !== 'none' ? { ...worst, level: fogLevel(worst.visibilityM) } : undefined;
+  const fogNote = worstFog ? ` ${capitalise(worstFog.level)} fog forecast at ${worstFog.place} around ${clock(worstFog.at)}.` : '';
+
+  if (!second) {
+    // A direct train: the question is only how late it gets in.
+    const lateMin = Math.max(0, first.delayMin ?? 0);
+    const level: RiskLevel =
+      lateMin >= DIRECT_LATE_MIN ? 'missed' : lateMin + uncertaintyMin >= DIRECT_DOUBT_MIN ? 'tight' : 'safe';
+    const doubt = uncertaintyMin ? `, give or take ${uncertaintyMin} min` : '';
+    const message = `${first.trainNo} should reach ${first.to} around ${clock(new Date(arrival).toISOString())}${doubt}${lateMin ? ` (${lateMin} min late)` : ''}.${fogNote}`;
+    return { level, bufferMin: 0, uncertaintyMin, worstFog, lateMin, message };
+  }
+
+  const departure = Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN;
+  const bufferMin = minutes(departure, arrival) - transferMin;
   const worstCase = bufferMin - uncertaintyMin;
 
   const level: RiskLevel =
@@ -91,7 +109,6 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
     .filter((alt) => alt.bufferMin - uncertaintyMin >= 0)
     .sort((a, b) => Date.parse(a.scheduledDep) - Date.parse(b.scheduledDep))[0];
 
-  const fogNote = worstFog ? ` ${capitalise(worstFog.level)} fog forecast at ${worstFog.place} around ${clock(worstFog.at)}.` : '';
   const message = describe(level, bufferMin, uncertaintyMin, second, nextOption) + fogNote;
   return { level, bufferMin, uncertaintyMin, worstFog, nextOption, message };
 }
