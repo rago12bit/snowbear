@@ -68,7 +68,10 @@ function Gate() {
           </div>
         </>
       )}
-      <Authenticator>{({ signOut, user }) => <Shell account={user?.signInDetails?.loginId} onSignOut={signOut} />}</Authenticator>
+      {/* Above the snowy backdrop, which is fixed behind everything. */}
+      <div className={authStatus === 'authenticated' ? undefined : 'relative z-10'}>
+        <Authenticator>{({ signOut, user }) => <Shell account={user?.signInDetails?.loginId} onSignOut={signOut} />}</Authenticator>
+      </div>
     </div>
   );
 }

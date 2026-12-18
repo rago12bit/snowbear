@@ -129,6 +129,12 @@ body {
   --amplify-colors-brand-primary-80: var(--color-ice);
   --amplify-colors-brand-primary-90: var(--color-ice-deep);
   --amplify-colors-brand-primary-100: var(--color-ink);
+  --amplify-colors-primary-80: var(--color-ice);
+  --amplify-colors-primary-90: var(--color-ice-deep);
+  --amplify-colors-primary-100: var(--color-ink);
+  --amplify-colors-primary-10: var(--color-frost);
+  --amplify-components-authenticator-router-box-shadow: 0 20px 50px -28px rgb(27 79 163 / 0.45);
+  --amplify-components-authenticator-router-border-color: #ffffff;
   --amplify-colors-font-interactive: var(--color-ink);
   --amplify-components-tabs-item-active-color: var(--color-ink);
   --amplify-components-tabs-item-active-border-color: var(--color-ink);
