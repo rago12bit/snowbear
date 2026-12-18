@@ -2,7 +2,7 @@ import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { aqiFromPm25, categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
+import { aqiFromPm25, categorise, rankGrounds, type Category, type GroundAssessment } from '../../../shared/air';
 import { correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
@@ -138,10 +138,10 @@ export function AirPage(_: PageProps) {
   return (
     <MapSheet
       map={(pad) => (
-        <MapView fill fit={!adding && !probe} pins={pins} movers={badges} picked={picked} onPick={adding ? setPicked : tapMap} padBottom={pad} zoom={11} />
+        <MapView fill fit={!adding && !probe} pins={pins} movers={badges} picked={picked} onPick={adding ? setPicked : tapMap} padBottom={pad + 56} zoom={11} legend={<AqiKey />} />
       )}
       overlay={
-        <Headline tone={v ? (v.tone === 'safe' ? 'go' : v.tone === 'missed' ? 'stop' : 'sodium') : undefined}>
+        <Headline tone={v && !adding && !probe ? (v.tone === 'safe' ? 'go' : v.tone === 'missed' ? 'stop' : 'sodium') : undefined}>
           {adding ? (
             t('Tap the map where the ground is.', 'मैप पर वहाँ टैप करें जहाँ ग्राउंड है।')
           ) : probe ? (
@@ -152,8 +152,8 @@ export function AirPage(_: PageProps) {
                   : probePm === undefined
                   ? t('Reading the air here…', 'यहाँ की हवा पढ़ रहे हैं…')
                   : t(
-                      `Forecast model here: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}. Save it to correct it with nearby stations.`,
-                      `यहाँ मॉडल का अनुमान: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}। पास के स्टेशनों से सुधारने के लिए सेव करें।`,
+                      `Forecast here: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}. Save it to check it against nearby air monitors.`,
+                      `यहाँ का अनुमान: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}। पास के एयर मॉनिटर से मिलाने के लिए सेव करें।`,
                     )}
               </span>
               <button
@@ -268,16 +268,16 @@ export function AirPage(_: PageProps) {
 function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
   if (a.method === 'stations+model')
     return t(
-      `Model corrected by ${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm!.toFixed(1)} km`,
-      `${a.stationsUsed} स्टेशन से सुधारा मॉडल, सबसे पास ${a.nearestKm!.toFixed(1)} किमी`,
+      `Checked against ${a.stationsUsed} air monitor${a.stationsUsed > 1 ? 's' : ''}, the nearest ${a.nearestKm!.toFixed(1)} km away`,
+      `${a.stationsUsed} एयर मॉनिटर से मिलाया, सबसे पास ${a.nearestKm!.toFixed(1)} किमी दूर`,
     );
   if (a.stationsUsed > 0 && a.nearestKm !== null) {
     return t(
-      `${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm.toFixed(1)} km, ${a.freshestAgeMin} min old`,
+      `${a.stationsUsed} air monitor${a.stationsUsed > 1 ? 's' : ''}, the nearest ${a.nearestKm.toFixed(1)} km away, read ${a.freshestAgeMin} min ago`,
       `${a.stationsUsed} स्टेशन, सबसे पास ${a.nearestKm.toFixed(1)} किमी, ${a.freshestAgeMin} मिनट पुराना`,
     );
   }
-  if (a.pm25 !== null && f) return t('Forecast model estimate; no station close enough', 'पूर्वानुमान मॉडल का अनुमान; कोई स्टेशन पास नहीं');
+  if (a.pm25 !== null && f) return t('Forecast only; no air monitor close enough to check it', 'सिर्फ़ पूर्वानुमान; मिलाने के लिए कोई एयर मॉनिटर पास नहीं');
   return t(a.note, a.pm25 === null ? 'पहली रीडिंग का इंतज़ार है।' : 'पास का कोई ताज़ा स्टेशन नहीं।');
 }
 
@@ -415,7 +415,7 @@ function GroundCard({
               )}
             </div>
           </div>
-          {series ? <AirChart series={series} now={now} at={at} onAt={onAt} /> : f && f.next24.length > 0 && <ForecastStrip forecast={f} />}
+          {series ? <AirChart series={series} now={now} nowPm={a.pm25} at={at} onAt={onAt} /> : f && f.next24.length > 0 && <ForecastStrip forecast={f} />}
           {f && f.windows.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {f.windows.map((w) => (
@@ -559,5 +559,24 @@ function NewGround({
         {t('Save ground', 'ग्राउंड सेव करें')}
       </Button>
     </form>
+  );
+}
+
+/** The map's colour key: the six AQI bands, Good to Severe. */
+function AqiKey() {
+  const t = useT();
+  const bands: Category[] = ['Good', 'Satisfactory', 'Moderate', 'Poor', 'Very poor', 'Severe'];
+  return (
+    <div className="mb-1 ml-1 rounded-xl border border-line bg-card/95 px-2.5 py-2 shadow-sm backdrop-blur" role="img" aria-label={t('AQI colours, from Good to Severe', 'AQI के रंग, अच्छा से गंभीर तक')}>
+      <div className="flex overflow-hidden rounded-full">
+        {bands.map((b) => (
+          <span key={b} title={b} className="h-2 w-6" style={{ background: BAND_COLOR[b] }} />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between gap-4 text-[11px] leading-none text-muted">
+        <span>{t('Good', BAND_HI.Good)}</span>
+        <span>{t('Severe', BAND_HI.Severe)}</span>
+      </div>
+    </div>
   );
 }

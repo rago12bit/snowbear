@@ -18,11 +18,14 @@ export function AirChart({
   now,
   at,
   onAt,
+  nowPm,
   fromH = -24,
   toH = 24,
 }: {
   series: HourValue[];
   now: number;
+  /** The reading now, as the card shows it, so the two never disagree. */
+  nowPm?: number | null;
   at: number;
   onAt: (ms: number) => void;
   fromH?: number;
@@ -75,11 +78,11 @@ export function AirChart({
 
   if (pts.length < 2) return null;
   const sel = Math.min(end, Math.max(start, live ?? at));
-  const v = valueAtSmooth(series, sel);
+  const isNow = Math.abs(sel - now) < 10 * 60_000;
+  const v = isNow && nowPm != null ? nowPm : valueAtSmooth(series, sel);
   const aqi = v === undefined ? null : aqiFromPm25(v);
   const cat = v === undefined ? null : categorise(v);
   const label = new Date(sel).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  const isNow = Math.abs(sel - now) < 10 * 60_000;
   const frac = (sel - start) / (end - start);
 
   const ticks = [fromH, fromH / 2, 0, toH / 2, toH].map((h) => now + h * H);
