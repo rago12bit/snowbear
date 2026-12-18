@@ -166,6 +166,23 @@ body {
   transition: bottom 300ms ease-out;
 }
 
+/* A count bubble standing in for shelters that would pile up at this zoom. */
+.pin-bubble {
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--c);
+  border: 2.5px solid #fffdf8;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent),
+    0 4px 12px rgb(15 33 64 / 0.25);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
 /* Time slider */
 .time-range {
   -webkit-appearance: none;
