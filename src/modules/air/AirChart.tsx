@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef } from 'react';
+import { startTransition, useId, useMemo, useRef, useState } from 'react';
 import { aqiFromPm25, categorise } from '../../../shared/air';
 import { valueAtSmooth, type HourValue } from '../../../shared/forecast';
 import { BAND_HI, useLang } from '../../lib/i18n';
+import { useScrub } from '../../lib/scrub';
 import { BAND_COLOR } from './bands';
 
 const H = 3_600_000;
@@ -9,7 +10,8 @@ const H = 3_600_000;
 /**
  * PM2.5 over a day back and a day ahead, as a filled line in the band colours.
  * Tap, drag or use the arrow keys to read any hour; the choice is shared with
- * the rest of the page through `at`.
+ * the rest of the page through `at`. The chart follows the finger at once and
+ * the rest of the page catches up in the background.
  */
 export function AirChart({
   series,
@@ -29,6 +31,7 @@ export function AirChart({
   const { lang, t } = useLang();
   const id = useId();
   const box = useRef<SVGSVGElement>(null);
+  const [live, setLive] = useState<number | null>(null);
   const W = 600;
   const HT = 120;
   const start = now + fromH * H;
@@ -42,23 +45,36 @@ export function AirChart({
     }
     return out;
   }, [series, start, end]);
-  if (pts.length < 2) return null;
 
   const max = Math.max(...pts.map((p) => p.v), 60) * 1.12;
   const x = (ms: number) => ((ms - start) / (end - start)) * W;
   const y = (v: number) => HT - (v / max) * HT;
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.ms).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
-  const area = `${line} L ${x(pts[pts.length - 1].ms)} ${HT} L ${x(pts[0].ms)} ${HT} Z`;
+  const area = pts.length ? `${line} L ${x(pts[pts.length - 1].ms)} ${HT} L ${x(pts[0].ms)} ${HT} Z` : '';
   // The area takes each band's colour where the line sits in it.
   const stops = pts.map((p) => ({ off: (x(p.ms) / W) * 100, color: BAND_COLOR[categorise(p.v)] }));
 
-  const pick = (clientX: number) => {
+  const timeAt = (clientX: number) => {
     const r = box.current!.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-    onAt(Math.round((start + f * (end - start)) / (H / 4)) * (H / 4));
+    return Math.round((start + f * (end - start)) / (H / 4)) * (H / 4);
   };
+  const latest = useRef(at);
+  const scrub = useScrub({
+    onPick: (clientX) => {
+      const ms = timeAt(clientX);
+      latest.current = ms;
+      setLive(ms);
+      startTransition(() => onAt(ms));
+    },
+    onEnd: () => {
+      onAt(latest.current);
+      setLive(null);
+    },
+  });
 
-  const sel = Math.min(end, Math.max(start, at));
+  if (pts.length < 2) return null;
+  const sel = Math.min(end, Math.max(start, live ?? at));
   const v = valueAtSmooth(series, sel);
   const aqi = v === undefined ? null : aqiFromPm25(v);
   const cat = v === undefined ? null : categorise(v);
@@ -73,7 +89,7 @@ export function AirChart({
       {/* the reading at the chosen hour */}
       <div className="relative h-11">
         <div
-          className="absolute top-0 rounded-lg border border-line bg-card px-2.5 py-1 text-left leading-tight shadow-sm transition-[left,transform] duration-75"
+          className="absolute top-0 rounded-lg border border-line bg-card px-2.5 py-1 text-left leading-tight shadow-sm"
           style={{ left: `${frac * 100}%`, transform: `translateX(-${frac * 100}%)` }}
         >
           <span className="block whitespace-nowrap text-xs text-muted">{isNow ? t('Now', 'अभी') : label}</span>
@@ -89,7 +105,7 @@ export function AirChart({
         ref={box}
         viewBox={`0 0 ${W} ${HT}`}
         preserveAspectRatio="none"
-        className="mt-1 h-28 w-full cursor-crosshair touch-none overflow-visible rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink/40"
+        className="mt-1 h-28 w-full cursor-crosshair touch-pan-y overflow-visible rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink/40"
         role="slider"
         tabIndex={0}
         aria-label={t('Air quality by hour. Use the arrow keys to move through time.', 'घंटे के हिसाब से हवा। समय बदलने के लिए तीर कुंजियाँ दबाएँ।')}
@@ -97,13 +113,7 @@ export function AirChart({
         aria-valuemax={toH}
         aria-valuenow={Math.round((sel - now) / H)}
         aria-valuetext={aqi === null ? label : `${label}: AQI ${aqi}`}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          pick(e.clientX);
-        }}
-        onPointerMove={(e) => {
-          if (e.buttons || e.pointerType === 'mouse') pick(e.clientX);
-        }}
+        {...scrub}
         onKeyDown={(e) => {
           const d = e.key === 'ArrowRight' ? H : e.key === 'ArrowLeft' ? -H : 0;
           if (!d) return;

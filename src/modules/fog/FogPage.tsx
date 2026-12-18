@@ -1,3 +1,4 @@
+import { useScrub } from '../../lib/scrub';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
@@ -575,6 +576,13 @@ function Timeline({
     frozen.current = null;
     redraw((n) => n + 1);
   };
+  const scrub = useScrub({
+    onStart: () => {
+      frozen.current = { start, end };
+    },
+    onPick: setFromPointer,
+    onEnd: release,
+  });
 
   const flag = (at: number, top: boolean, time: string, label: string, strong?: boolean) => (
     <div
@@ -635,17 +643,8 @@ function Timeline({
         </div>
         <div
           ref={track}
-          className="relative h-10 cursor-pointer touch-none"
-          onPointerDown={(e) => {
-            frozen.current = { start, end };
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setFromPointer(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (frozen.current) setFromPointer(e.clientX);
-          }}
-          onPointerUp={release}
-          onPointerCancel={release}
+          className="relative h-10 cursor-pointer touch-pan-y"
+          {...scrub}
         >
           {/* stems from the flags to the track */}
           <div className="absolute top-0 h-1/2 w-px bg-ink/30" style={{ left: x(likely) }} />
