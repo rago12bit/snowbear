@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assessConnection, predictArrival, shouldAlert, transferDoubt } from './fog.ts';
 import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds } from './air.ts';
-import { checkPickup, remainingNeed, rerouteOptions, suggestPickups } from './relief.ts';
+import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 
@@ -414,4 +414,74 @@ test('air: NowCast from 15-minute measurements, anchored at the latest one', () 
   assert.ok(nc > 70 && nc < 120, `expected between, got ${nc}`);
   // Anchored at the latest measurement, so a late check still gets a NowCast.
   assert.equal(nowcastAt(hours, t(30)), nowcast(hours, new Date(Math.ceil(Date.parse(t(30)) / 3_600_000) * 3_600_000)));
+});
+
+// ---------- Blanket Run: urgency, beds and the pickup plan ----------
+
+test('relief: IMD cold levels for the plains', () => {
+  assert.equal(coldLevel(12), 'none');
+  assert.equal(coldLevel(9), 'cold');
+  assert.equal(coldLevel(4), 'cold wave');
+  assert.equal(coldLevel(1.5), 'severe cold wave');
+  assert.equal(coldWeight(15), 1);
+  assert.equal(coldWeight(1), 4);
+});
+
+test('relief: urgency grows with cold and, faster than linearly, with waiting', () => {
+  const fresh = urgencyPerItem({ createdAt: t(0) }, 12, now);
+  const day = urgencyPerItem({ createdAt: t(-24 * 60) }, 12, now);
+  const twoDays = urgencyPerItem({ createdAt: t(-48 * 60) }, 12, now);
+  assert.equal(fresh, 1);
+  assert.ok(twoDays - day > day - fresh); // convex
+  assert.ok(urgencyPerItem({ createdAt: t(0) }, 3, now) > 3);
+});
+
+test('relief: a smaller request on a cold-wave night outranks a bigger one on a mild night', () => {
+  const needs = [
+    { id: 'mild', shelterId: 'a', kind: 'blanket' as const, quantity: 20, fulfilled: 0, createdAt: t(0) },
+    { id: 'cold', shelterId: 'b', kind: 'blanket' as const, quantity: 10, fulfilled: 0, createdAt: t(0) },
+  ];
+  const ranked = rankNeeds(needs, [], { a: 14, b: 2 }, now);
+  assert.equal(ranked[0].needId, 'cold');
+  assert.equal(ranked[0].cold, 'severe cold wave');
+});
+
+test('relief: bed odds from recent nights, lower on a cold night', () => {
+  const steady = bedOdds(60, [40, 42, 41, 43, 40, 42, 41], 41, 12)!;
+  assert.ok(steady.chance > 0.99);
+  assert.equal(steady.low, 40);
+  const nearlyFull = bedOdds(60, [55, 57, 58, 56, 58, 59, 58], 58, 12)!;
+  assert.ok(nearlyFull.chance > 0.2 && nearlyFull.chance < 0.9);
+  const coldNight = bedOdds(60, [55, 57, 58, 56, 58, 59, 58], 58, 3)!;
+  assert.ok(coldNight.chance < nearlyFull.chance);
+  assert.ok(coldNight.expected > nearlyFull.expected);
+  assert.equal(bedOdds(60, [], null), null);
+});
+
+test('relief: Hungarian assignment finds the best total, not the greedy one', () => {
+  assert.deepEqual(hungarianMax([[10, 9], [9, 1]]), [1, 0]);
+  assert.deepEqual(hungarianMax([[5], [7], [1]]), [-1, 0, -1]);
+});
+
+test('relief: pickups are planned together, so less driving overall', () => {
+  // Bundle A sits near shelter X, but sending A to Y and B to X drives less in total.
+  const points = [
+    { id: 'A', name: 'A', lat: 28.6, lon: 77.2 },
+    { id: 'B', name: 'B', lat: 28.65, lon: 77.2 },
+  ];
+  const shelters = [
+    { id: 'X', name: 'X', lat: 28.61, lon: 77.2 },
+    { id: 'Y', name: 'Y', lat: 28.58, lon: 77.2 },
+  ];
+  const bundles = [
+    { id: 'a', pointId: 'A', kind: 'blanket' as const, quantity: 10, status: 'AVAILABLE' as const },
+    { id: 'b', pointId: 'B', kind: 'blanket' as const, quantity: 10, status: 'AVAILABLE' as const },
+  ];
+  const needs = [
+    { id: 'x', shelterId: 'X', kind: 'blanket' as const, quantity: 10, fulfilled: 0 },
+    { id: 'y', shelterId: 'Y', kind: 'blanket' as const, quantity: 10, fulfilled: 0 },
+  ];
+  const plan = suggestPickups(bundles, needs, points, shelters, { now });
+  const to = Object.fromEntries(plan.map((p) => [p.bundleId, p.needId]));
+  assert.deepEqual(to, { a: 'y', b: 'x' });
 });

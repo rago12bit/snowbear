@@ -35,7 +35,7 @@ function matches(row: Row, filter?: Filter) {
   });
 }
 function insert(name: string, input: Record<string, any>): Row {
-  const row: Row = { owner: LOCAL_USER, ...input, id: input.id ?? uid(), createdAt: now(), updatedAt: now() };
+  const row: Row = { owner: LOCAL_USER, ...input, id: input.id ?? uid(), createdAt: input.createdAt ?? now(), updatedAt: now() };
   table(name).push(row);
   emit(name);
   return row;
@@ -246,11 +246,11 @@ function seed() {
   const s1 = { id: 'dusib-010' }; // Nizamuddin Basti
   const s2 = { id: 'dusib-027' }; // Kashmere Gate
   const s3 = { id: 'dusib-011' }; // Fatehpuri, Old Delhi station
-  const n1 = insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 12 });
-  insert('Need', { shelterId: s2.id, kind: 'blanket', quantity: 15, fulfilled: 0 });
-  const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0 });
+  const n1 = insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 12, createdAt: at(-30 * 60) });
+  insert('Need', { shelterId: s2.id, kind: 'blanket', quantity: 15, fulfilled: 0, createdAt: at(-6 * 60) });
+  const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0, createdAt: at(-6 * 60) });
   insert('Need', { shelterId: s3.id, kind: 'sweater', quantity: 20, fulfilled: 20 });
-  insert('Need', { shelterId: s3.id, kind: 'cap', quantity: 25, fulfilled: 0 });
+  insert('Need', { shelterId: s3.id, kind: 'cap', quantity: 25, fulfilled: 0, createdAt: at(-50 * 60) });
   insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 25, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p1.id, kind: 'jacket', quantity: 6, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 12, status: 'DELIVERED', claimedBy: 'another-volunteer', needId: n1.id });

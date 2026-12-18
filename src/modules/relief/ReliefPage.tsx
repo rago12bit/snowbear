@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
 import { haversineKm } from '../../../shared/air';
-import { checkPickup, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
+import { checkPickup, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
@@ -13,7 +13,7 @@ import {
   KIND_LABEL,
   WHO_LABEL,
   directionsTo,
-  freeBeds,
+  bedsTonight,
   plural,
   tel,
   typeLabel,
@@ -26,7 +26,7 @@ import {
   type Need,
   type Point,
 } from './data';
-import { ColdPill, KindPicker, Pill, PlaceRow, Quantity, ShelterDetail, Steps, km } from './parts';
+import { ColdPill, KindPicker, Pill, PlaceRow, Quantity, ShelterDetail, Steps, chanceText, km } from './parts';
 
 type Mode = 'home' | 'give' | 'deliver' | 'bed' | 'ask' | 'point';
 type Ask = { id: string; shelterId: string; kind: ItemKind; left: number };
@@ -66,7 +66,7 @@ export function ReliefPage(_: PageProps) {
     [bundles],
   );
   const plainNeeds: PlainNeed[] = useMemo(
-    () => needs.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 })),
+    () => needs.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0, createdAt: n.createdAt })),
     [needs],
   );
   const openAsks: Ask[] = useMemo(
@@ -75,7 +75,6 @@ export function ReliefPage(_: PageProps) {
   );
   const asksAt = (id: string) => openAsks.filter((a) => a.shelterId === id);
   const asking = useMemo(() => new Set(openAsks.map((a) => a.shelterId)), [openAsks]);
-  const suggestions = useMemo(() => suggestPickups(plainBundles, plainNeeds, points, shelters), [plainBundles, plainNeeds, points, shelters]);
   const mine = bundles.filter((b) => b.status === 'CLAIMED' && b.claimedBy === me);
   const changed = mine.filter((b) => checkPickup(plainBundles.find((p) => p.id === b.id)!, plainNeeds, plainBundles).state !== 'open').length;
   const isMine = (owner?: string | null) => !!me && !!owner && (owner === me || owner.startsWith(`${me}::`));
@@ -92,6 +91,10 @@ export function ReliefPage(_: PageProps) {
       .slice(0, 40);
   }, [asking, chosen, nearest, shelterById]);
   const lows = useTonightLows(watch);
+  const lowById = useMemo(() => Object.fromEntries(Object.entries(lows).map(([id, c]) => [id, c.low])), [lows]);
+  // Pickups planned together, weighing tonight's cold and how long each request has waited.
+  const suggestions = useMemo(() => suggestPickups(plainBundles, plainNeeds, points, shelters, { lows: lowById }), [plainBundles, plainNeeds, points, shelters, lowById]);
+  const urgency = useMemo(() => new Map(rankNeeds(plainNeeds, plainBundles, lowById).map((u, i) => [u.needId, { ...u, rank: i }])), [plainNeeds, plainBundles, lowById]);
 
   const act = async (fn: () => Promise<{ errors?: unknown }>) => {
     const { errors } = await fn();
@@ -150,13 +153,14 @@ export function ReliefPage(_: PageProps) {
   const pins: Pin[] = [
     ...shelters.map((s) => {
       const o = s.official;
-      const free = o ? freeBeds(o) : null;
+      const odds = o && bedMode ? bedsTonight(o, lows[s.id]?.low) : null;
+      const free = odds?.free ?? null;
       const color = bedMode
-        ? free == null
+        ? !odds
           ? SIGNAL.neutral
-          : free >= 10
+          : odds.chance >= 0.8
             ? SIGNAL.safe
-            : free > 0
+            : odds.chance >= 0.4
               ? SIGNAL.tight
               : SIGNAL.missed
         : asking.has(s.id)
@@ -166,7 +170,7 @@ export function ReliefPage(_: PageProps) {
         id: s.id,
         lat: s.lat,
         lon: s.lon,
-        label: `${s.name}${asking.has(s.id) && !bedMode ? ': asking for clothes' : bedMode && free != null ? `: about ${free} beds free` : ''}`,
+        label: `${s.name}${asking.has(s.id) && !bedMode ? ': asking for clothes' : bedMode && odds ? `: ${chanceText(odds.chance)} chance of a bed, about ${free} free` : ''}`,
         color,
         radius: asking.has(s.id) && !bedMode ? 7 : o?.type === 'TENT' ? 4.5 : 6,
         glow: asking.has(s.id) && !bedMode,
@@ -202,7 +206,7 @@ export function ReliefPage(_: PageProps) {
         : mode === 'ask' && !mapChoice
           ? 'Tap the shelter on the map, or search for it.'
           : bedMode
-            ? 'Green: beds free last night. Amber: a few. Red: full.'
+            ? 'Green: a bed is very likely tonight. Amber: maybe. Red: probably full.'
             : official
               ? `${shelters.length} night shelters, ${asking.size} asking for clothes`
               : 'Loading the night shelters…';
@@ -230,6 +234,7 @@ export function ReliefPage(_: PageProps) {
     updated: official?.reportUpdated ?? null,
     plainNeeds,
     plainBundles,
+    urgency,
     retarget,
   };
 
@@ -317,6 +322,7 @@ interface Ctx {
   updated: string | null;
   plainNeeds: PlainNeed[];
   plainBundles: PlainBundle[];
+  urgency: Map<string, { perItem: number; waitedH: number; rank: number }>;
   retarget: (id: string, needId: string) => Promise<boolean>;
 }
 
@@ -368,7 +374,8 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
     { m: 'deliver', Icon: Truck, title: 'Deliver a load', sub: changed ? `${changed === 1 ? 'A pickup needs' : `${changed} pickups need`} a new destination` : mine ? `You have ${mine} pickup${mine > 1 ? 's' : ''} on the go` : 'Carry donations to the shelters that asked' },
     { m: 'bed', Icon: BedDouble, title: 'Find a warm bed', sub: 'The nearest night shelter with space tonight' },
   ];
-  const asks = [...ctx.openAsks].sort((a, b) => (ctx.lows[a.shelterId]?.low ?? 99) - (ctx.lows[b.shelterId]?.low ?? 99));
+  // Most urgent first: cold tonight, items still needed, and how long they've waited.
+  const asks = [...ctx.openAsks].sort((a, b) => (ctx.urgency.get(a.id)?.rank ?? 99) - (ctx.urgency.get(b.id)?.rank ?? 99));
   return (
     <div>
       <h1 className="board text-3xl">Blanket Run</h1>
@@ -411,7 +418,12 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
                   key={a.id}
                   title={s.name}
                   sub={`${plural(a.left, a.kind)} still needed, ${km(ctx.dist(s))} away`}
-                  badges={<ColdPill cold={ctx.lows[s.id]} />}
+                  badges={
+                    <>
+                      <ColdPill cold={ctx.lows[s.id]} />
+                      <Waited hours={ctx.urgency.get(a.id)?.waitedH} />
+                    </>
+                  }
                   onClick={() => onPick(s.id)}
                   right={<ChevronRight size={18} className="mt-1 shrink-0 text-muted" />}
                 />
@@ -460,6 +472,12 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
       </p>
     </div>
   );
+}
+
+/** How long a request has waited, once it's been a while. */
+function Waited({ hours }: { hours?: number }) {
+  if (hours == null || hours < 12) return null;
+  return <Pill tone="muted">{hours < 48 ? `waiting ${Math.round(hours)} h` : `waiting ${Math.round(hours / 24)} days`}</Pill>;
 }
 
 function Li({ n, children }: { n: number; children: ReactNode }) {
@@ -727,7 +745,10 @@ function DeliverFlow({
         );
       })}
 
-      <Group title={mine.length ? 'More pickups that would help' : 'Pickups that would help'} note="Each covers a shelter's request with clothes waiting at a drive. Nearest first.">
+      <Group
+        title={mine.length ? 'More pickups that would help' : 'Pickups that would help'}
+        note="Planned together so the coldest, longest-waiting requests are covered with the least driving. Most warmth per minute first."
+      >
         {sorted.length === 0 ? (
           <Empty>Nothing to carry right now: every request is covered, or nothing matching is waiting yet. Check back later, or give clothes yourself.</Empty>
         ) : (
@@ -742,13 +763,13 @@ function DeliverFlow({
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{plural(s.quantity, s.kind)}</p>
                   <p className="text-sm text-muted">
-                    {s.pointName} to {s.shelterName}, {road ? `${km(road.km)}, about ${road.min} min` : km(s.distanceKm)}
+                    {s.pointName} to {s.shelterName}, {road ? `${km(road.km)}, about ${road.min} min` : `${km(s.distanceKm)}, about ${s.minutes} min`}
                   </p>
-                  {to && ctx.lows[to.id] && (
-                    <div className="mt-1.5">
-                      <ColdPill cold={ctx.lows[to.id]} />
-                    </div>
-                  )}
+                  {s.useful < s.quantity && <p className="text-xs text-muted">Only {s.useful} still needed there; the rest stay for another run.</p>}
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {to && <ColdPill cold={ctx.lows[to.id]} />}
+                    <Waited hours={ctx.urgency.get(s.needId)?.waitedH} />
+                  </div>
                 </div>
                 <Button onClick={() => ctx.claim(s.bundleId, s.needId)}>I'll take it</Button>
               </div>
@@ -822,9 +843,11 @@ function Reroute({ ctx, bundle, to }: { ctx: Ctx; bundle: Bundle; to?: AnyShelte
 
 function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => void; onBack: () => void }) {
   const [who, setWho] = useState<'all' | 'women' | 'families'>('all');
+  // Nearest shelters where a bed is reasonably likely tonight.
   const list = ctx.nearest
-    .filter((s) => s.official && (freeBeds(s.official) ?? 0) > 0)
-    .filter((s) => who === 'all' || whoFor(s.official!.purpose, s.name) === who)
+    .filter((s) => !!s.official && (who === 'all' || whoFor(s.official.purpose, s.name) === who))
+    .map((s) => ({ s, odds: bedsTonight(s.official!, ctx.lows[s.id]?.low) }))
+    .filter((x): x is { s: AnyShelter; odds: NonNullable<typeof x.odds> } => !!x.odds && x.odds.chance >= 0.3)
     .slice(0, 12);
   return (
     <div>
@@ -847,10 +870,9 @@ function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => vo
         ))}
       </div>
       <div className="mt-3 space-y-2">
-        {list.length === 0 && <Empty>No shelter of this kind reported free beds last night. Call {ctx.helpline?.tollFree ?? HELPLINE}; they place people every night.</Empty>}
-        {list.map((s) => {
+        {list.length === 0 && <Empty>No shelter of this kind is likely to have a bed tonight. Call {ctx.helpline?.tollFree ?? HELPLINE}; they place people every night.</Empty>}
+        {list.map(({ s, odds }) => {
           const o = s.official!;
-          const free = freeBeds(o)!;
           const kind = whoFor(o.purpose, o.name);
           return (
             <PlaceRow
@@ -859,8 +881,8 @@ function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => vo
               sub={`${km(ctx.dist(s))} away, ${typeLabel(o.type).toLowerCase()}`}
               badges={
                 <>
-                  <Pill tone={free >= 10 ? 'go' : 'sodium'}>
-                    <BedDouble size={12} /> about {free} free
+                  <Pill tone={odds.chance >= 0.8 ? 'go' : 'sodium'}>
+                    <BedDouble size={12} /> {chanceText(odds.chance)} chance, about {odds.free} free
                   </Pill>
                   {kind !== 'general' && <Pill>{WHO_LABEL[kind]}</Pill>}
                   <ColdPill cold={ctx.lows[s.id]} />
@@ -883,7 +905,9 @@ function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => vo
           );
         })}
       </div>
-      <p className="mt-4 text-xs text-muted">Free beds are worked out from last night's count{ctx.updated ? ` in the report of ${ctx.updated}` : ''}. Call ahead to be sure.</p>
+      <p className="mt-4 text-xs text-muted">
+        The chance of a bed comes from each shelter's last 7 nights{ctx.updated ? ` in the report of ${ctx.updated}` : ''}, with a few more guests expected on a cold night. Call ahead to be sure.
+      </p>
     </div>
   );
 }
