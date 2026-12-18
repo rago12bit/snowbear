@@ -1,51 +1,42 @@
+import { useEffect, useState } from 'react';
 import { HandHeart, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { startDemo } from './lib/amplify';
-import { Button, Signal, type Tone } from './lib/ui';
+import { Button, Signal } from './lib/ui';
 import { useT } from './lib/i18n';
 import { WinterBackdrop } from './lib/WinterBackdrop';
 import { BearMark } from './modules/home/Bears';
+import type { SampleVerdicts } from './lib/samplePreview';
 
-type Row = { Icon: LucideIcon; name: [string, string]; who: [string, string]; tone: Tone; verdict: [string, string]; detail: [string, string] };
+type Key = 'trains' | 'air' | 'blankets';
+type Row = { key: Key; Icon: LucideIcon; name: [string, string]; who: [string, string] };
 
 const ROWS: Row[] = [
-  {
-    Icon: TrainFront,
-    name: ['Fog Watch', 'कोहरा निगरानी'],
-    who: ['Two trains home, one change', 'घर तक दो ट्रेनें, एक बदलाव'],
-    tone: 'missed',
-    verdict: ['Likely to miss 15004', '15004 छूट सकती है'],
-    detail: [
-      '12560 is 40 min late into Kanpur, with dense fog forecast. Plan B: 12553 at 12:40 PM.',
-      '12560 कानपुर 40 मिनट लेट पहुँचेगी, घने कोहरे का अनुमान है। दूसरा विकल्प: 12553, दोपहर 12:40।',
-    ],
-  },
-  {
-    Icon: Wind,
-    name: ['Clear Air', 'साफ़ हवा'],
-    who: ['A captain picking practice time', 'प्रैक्टिस का समय चुनता कप्तान'],
-    tone: 'tight',
-    verdict: ['Wait till 3 PM', 'दोपहर 3 बजे तक रुकें'],
-    detail: [
-      'North Campus ground clears to about 58 by mid-afternoon, from 255 this morning.',
-      'नॉर्थ कैंपस ग्राउंड पर हवा सुबह के 255 से दोपहर तक लगभग 58 हो जाएगी।',
-    ],
-  },
-  {
-    Icon: HandHeart,
-    name: ['Blanket Run', 'कंबल अभियान'],
-    who: ['Volunteers and night shelters', 'स्वयंसेवक और रैन बसेरे'],
-    tone: 'safe',
-    verdict: ['25 blankets to Sarai Kale Khan', '25 कंबल सराय काले खां तक'],
-    detail: [
-      'Claimed by you, so nobody else drives there with the same load.',
-      'आपने ज़िम्मा लिया है, तो कोई और वही सामान लेकर नहीं जाएगा।',
-    ],
-  },
+  { key: 'trains', Icon: TrainFront, name: ['Fog Watch', 'कोहरा निगरानी'], who: ['Two trains home, one change', 'घर तक दो ट्रेनें, एक बदलाव'] },
+  { key: 'air', Icon: Wind, name: ['Clear Air', 'साफ़ हवा'], who: ['A captain picking practice time', 'प्रैक्टिस का समय चुनता कप्तान'] },
+  { key: 'blankets', Icon: HandHeart, name: ['Blanket Run', 'कंबल अभियान'], who: ['Volunteers and night shelters', 'स्वयंसेवक और रैन बसेरे'] },
 ];
+
+/** The sample day's verdicts, worked out in the browser once the page is up. */
+function useSample() {
+  const [sample, setSample] = useState<SampleVerdicts | null>(null);
+  useEffect(() => {
+    let alive = true;
+    import('./lib/samplePreview')
+      .then((m) => m.sampleVerdicts())
+      .then((v) => alive && setSample(() => v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return sample;
+}
 
 export function Landing({ onSignIn }: { onSignIn: () => void }) {
   const t = useT();
   const pick = ([en, hi]: [string, string]) => t(en, hi);
+  const sample = useSample();
+  const verdicts = sample?.(t);
   return (
     <div className="relative min-h-dvh">
       <WinterBackdrop />
@@ -82,26 +73,39 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
         </section>
 
         <section aria-label={t('What it tells you', 'यह क्या बताता है')} className="snowcap rounded-3xl border border-white bg-card shadow-[0_20px_50px_-28px_rgb(27_79_163/0.45)]">
-          {ROWS.map((r) => (
-            <div key={r.name[0]} className="grid gap-x-6 gap-y-2 border-b border-line px-5 py-5 last:border-b-0 sm:grid-cols-[200px_1fr] sm:px-7">
-              <div className="flex items-center gap-3 sm:items-start">
-                <r.Icon size={20} className="shrink-0 text-muted sm:mt-1" />
-                <div>
-                  <p className="font-semibold">{pick(r.name)}</p>
-                  <p className="text-sm text-muted">{pick(r.who)}</p>
+          {ROWS.map((r) => {
+            const v = verdicts?.[r.key];
+            return (
+              <div key={r.key} className="grid gap-x-6 gap-y-2 border-b border-line px-5 py-5 last:border-b-0 sm:grid-cols-[200px_1fr] sm:px-7">
+                <div className="flex items-center gap-3 sm:items-start">
+                  <r.Icon size={20} className="shrink-0 text-muted sm:mt-1" />
+                  <div>
+                    <p className="font-semibold">{pick(r.name)}</p>
+                    <p className="text-sm text-muted">{pick(r.who)}</p>
+                  </div>
                 </div>
+                {v ? (
+                  <div className="flex items-start gap-3">
+                    <span className="mt-2.5">
+                      <Signal tone={v.tone} size={11} />
+                    </span>
+                    <div>
+                      <p className="board text-3xl sm:text-4xl">{v.title}</p>
+                      <p className="mt-1.5 max-w-[60ch] text-base text-muted">{v.sub}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div aria-hidden className="flex items-start gap-3 pt-1">
+                    <span className="mt-2 h-[11px] w-[11px] rounded-full bg-line" />
+                    <div className="flex-1">
+                      <div className="h-8 w-2/3 max-w-xs rounded-lg bg-line/70" />
+                      <div className="mt-2.5 h-4 w-11/12 max-w-md rounded bg-line/50" />
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="flex items-start gap-3">
-                <span className="mt-2.5">
-                  <Signal tone={r.tone} size={11} />
-                </span>
-                <div>
-                  <p className="board text-3xl sm:text-4xl">{pick(r.verdict)}</p>
-                  <p className="mt-1.5 max-w-[60ch] text-base text-muted">{pick(r.detail)}</p>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
 
         <p className="mt-10 max-w-[70ch] text-sm leading-relaxed text-muted">
