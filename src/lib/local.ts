@@ -278,6 +278,11 @@ export function createLocalClient() {
     mutations: {
       claimBundle: async (args: { bundleId: string }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
+      retargetBundle: async ({ bundleId, needId }: { bundleId: string; needId: string }) => {
+        const b = table('Bundle').find((r) => r.id === bundleId);
+        if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) return { data: null, errors: [{ message: 'You are not holding this bundle.' }] };
+        return { data: patch('Bundle', { id: bundleId, needId }), errors: undefined };
+      },
     },
   };
 }
