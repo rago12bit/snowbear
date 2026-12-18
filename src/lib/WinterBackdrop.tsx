@@ -23,7 +23,7 @@ export function WinterBackdrop({ hills = true }: { hills?: boolean }) {
 // On a phone the text runs edge to edge, so only the corner flake stays clear of it.
 const FLAKES: { x: string; y: string; size: number; corner?: boolean }[] = [
   { x: '3%', y: '22%', size: 34 },
-  { x: '57%', y: '12%', size: 44 },
+  { x: '49%', y: '6%', size: 44 },
   { x: '93%', y: '6%', size: 52, corner: true },
   { x: '68%', y: '70%', size: 30 },
   { x: '24%', y: '78%', size: 26 },
