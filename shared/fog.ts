@@ -280,14 +280,17 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
 
 function describe(level: RiskLevel, chance: number, bufferMin: number, second: Leg, next?: Alternative): string {
   const fallback = next ? ` Next option: ${next.trainNo} at ${clock(next.scheduledDep)}.` : '';
-  const pct = chance > 0.99 ? 'over 99%' : chance < 0.01 ? 'under 1%' : `${Math.round(chance * 100)}%`;
+  const n = Math.round(chance * 100);
+  const pct = chance > 0.99 ? 'over 99%' : chance < 0.01 ? 'under 1%' : `${n}%`;
+  // "a 40% chance", "an 8% chance", said the way a person would.
+  const odds = chance > 0.99 ? 'over a 99% chance' : chance < 0.01 ? 'less than a 1% chance' : `${/^(8|11|18)/.test(String(n)) ? 'an' : 'a'} ${n}% chance`;
   switch (level) {
     case 'safe':
       return `On track for ${second.trainNo}: ${pct} likely, about ${Math.max(0, bufferMin)} min to spare.`;
     case 'tight':
-      return `Connection to ${second.trainNo} is tight: ${pct} chance of making it.${fallback}`;
+      return `Connection to ${second.trainNo} is tight: ${odds} of making it.${fallback}`;
     case 'missed':
-      return `You will likely miss ${second.trainNo}: only ${pct} chance.${fallback || ' No later option saved.'}`;
+      return `You will likely miss ${second.trainNo}: ${chance < 0.01 ? odds : `only ${odds}`} of making it.${fallback || ' No later option saved.'}`;
   }
 }
 

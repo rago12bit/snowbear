@@ -491,7 +491,18 @@ export function TodayPage({ goTo }: PageProps) {
       </div>
 
       <section className="mt-7">
-        <h2 className="mb-3 text-lg font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
+          {unread.length >= 3 && (
+            <button
+              type="button"
+              className="text-sm font-medium text-muted underline-offset-4 hover:text-ink hover:underline"
+              onClick={() => unread.forEach((a) => client.models.Alert.update({ id: a.id, read: true }))}
+            >
+              {t('Clear all', 'सब हटाएँ')}
+            </button>
+          )}
+        </div>
         {unread.length === 0 ? (
           <p className="text-sm text-muted">{status === 'ready' ? t('Nothing needs you right now.', 'अभी आपके लिए कुछ ज़रूरी नहीं।') : notYet}</p>
         ) : (
@@ -504,7 +515,7 @@ export function TodayPage({ goTo }: PageProps) {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.title}</p>
                   <p className="text-sm">{a.body}</p>
-                  <p className="mt-1 text-xs text-muted">{agoT(t, a.createdAt)}</p>
+                  <p className="mt-1 text-xs text-muted">{raisedAt(t, a.createdAt)}</p>
                 </div>
                 <button className="rounded-lg p-1 text-muted hover:text-ink"  aria-label={t('Dismiss', 'हटाएँ')} onClick={() => client.models.Alert.update({ id: a.id, read: true })}>
                   <X size={16} />
@@ -516,6 +527,16 @@ export function TodayPage({ goTo }: PageProps) {
       </section>
     </MapSheet>
   );
+}
+
+/** When an alert was raised: the clock time, the day if it wasn't today, and how long ago while it's fresh. */
+function raisedAt(t: (en: string, hi: string) => string, iso: string) {
+  const at = new Date(iso);
+  const clock = at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  const day = days === 0 ? '' : days === 1 ? t('Yesterday ', 'कल ') : `${at.toLocaleDateString('en-IN', { weekday: 'short' })} `;
+  const min = Math.round((Date.now() - at.getTime()) / 60_000);
+  return day + clock + (min < 60 ? `, ${agoT(t, iso)}` : '');
 }
 
 function Row({ Icon, tab, goTo, tone, title, sub }: { Icon: LucideIcon; tab: TabId; goTo: PageProps['goTo']; tone: Tone; title: string; sub: string }) {
