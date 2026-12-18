@@ -133,3 +133,47 @@ body {
   border: 3px solid var(--color-card);
   cursor: grab;
 }
+
+/* Route lines: dashes that run in the direction of travel. */
+.line-flow {
+  animation: line-flow 1.1s linear infinite;
+}
+@keyframes line-flow {
+  to {
+    stroke-dashoffset: -15;
+  }
+}
+
+/* A moving train: a small tag with a lamp, centred on its position. */
+.mover {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font: 600 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(31 42 55 / 0.35);
+}
+.mover-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.mover-idle {
+  background: var(--color-card);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-flow {
+    animation: none;
+  }
+}

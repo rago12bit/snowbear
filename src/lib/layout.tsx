@@ -99,7 +99,7 @@ export function MapSheet({
 
   return (
     <div ref={box} className="relative min-h-[calc(100dvh-112px)] flex-1 overflow-hidden">
-      <div className="absolute inset-0">{map(SNAPS.half * boxH + 20)}</div>
+      <div className="absolute inset-0">{map(SNAPS[initial] * boxH + 20)}</div>
       {overlay && <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] p-3">{overlay}</div>}
       {floor && (
         <div

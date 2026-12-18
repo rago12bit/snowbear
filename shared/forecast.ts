@@ -117,3 +117,23 @@ export function buildAirForecast(series: HourValue[], stationPm25: number | null
     .map((h) => ({ at: h.at, value: Math.round(h.value * factor) }));
   return { next24, windows: bestWindows(series, { now, factor }), factor, source: 'open-meteo', fetchedAt: now.toISOString() };
 }
+
+/** The value at any moment, blended linearly between the hours either side. */
+export function valueAtSmooth(series: HourValue[], ms: number): number | undefined {
+  if (series.length === 0) return undefined;
+  let before: HourValue | undefined;
+  let after: HourValue | undefined;
+  for (const h of series) {
+    const at = Date.parse(h.at);
+    if (at <= ms && (!before || at > Date.parse(before.at))) before = h;
+    if (at >= ms && (!after || at < Date.parse(after.at))) after = h;
+  }
+  const near = (h: HourValue) => Math.abs(Date.parse(h.at) - ms) <= 90 * 60_000;
+  if (before && after) {
+    const a = Date.parse(before.at);
+    const b = Date.parse(after.at);
+    return b === a ? before.value : before.value + ((after.value - before.value) * (ms - a)) / (b - a);
+  }
+  const edge = before ?? after!;
+  return near(edge) ? edge.value : undefined;
+}
