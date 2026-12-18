@@ -30,13 +30,15 @@ const NEAR_NOW = 10 * 60_000;
 export function AirPage(_: PageProps) {
   const { lang, t } = useLang();
   const [now, setNow] = useState(() => Date.now());
-  const [at, setAt] = useState(now);
+  // Each ground's chart picks its own time; a ground not listed is at now.
+  const [times, setTimes] = useState<Record<string, number>>({});
   const [probe, setProbe] = useState<{ lat: number; lon: number; series: HourValue[] | null } | null>(null);
   useEffect(() => {
     const id = setInterval(() => {
       const n = Date.now();
       setNow(n);
-      setAt((a) => (Math.abs(a - now) < NEAR_NOW ? n : a));
+      // A chart left near now keeps following now.
+      setTimes((cur) => Object.fromEntries(Object.entries(cur).filter(([, ms]) => Math.abs(ms - now) >= NEAR_NOW)));
     }, 60_000);
     return () => clearInterval(id);
   }, [now]);
@@ -78,11 +80,13 @@ export function AirPage(_: PageProps) {
     }
     return out;
   }, [rawSpan, ranked, now]);
-  const isNow = Math.abs(at - now) < NEAR_NOW;
-  /** PM2.5 at a ground at the chosen time: the station-corrected reading now, the model otherwise. */
+  const atOf = (id: string) => times[id] ?? now;
+  const isNowAt = (id: string) => Math.abs(atOf(id) - now) < NEAR_NOW;
+  const setAtOf = (id: string) => (ms: number) => setTimes((cur) => ({ ...cur, [id]: ms }));
+  /** PM2.5 at a ground at its chosen time: the station-corrected reading now, the model otherwise. */
   const pmAt = (r: Ranked): number | null => {
-    if (isNow && r.assessment.pm25 !== null) return r.assessment.pm25;
-    const v = span[r.ground.id] ? valueAtSmooth(span[r.ground.id], at) : undefined;
+    if (isNowAt(r.ground.id) && r.assessment.pm25 !== null) return r.assessment.pm25;
+    const v = span[r.ground.id] ? valueAtSmooth(span[r.ground.id], atOf(r.ground.id)) : undefined;
     return v === undefined ? r.assessment.pm25 : Math.round(v);
   };
 
@@ -99,7 +103,7 @@ export function AirPage(_: PageProps) {
     };
   });
   // The AQI written on the map next to each ground, and wherever you tapped.
-  const probePm = probe?.series ? valueAtSmooth(probe.series, at) : undefined;
+  const probePm = probe?.series ? valueAtSmooth(probe.series, now) : undefined;
   const badges: Mover[] = [
     ...ranked.flatMap((r) => {
       const pm = pmAt(r);
@@ -123,7 +127,6 @@ export function AirPage(_: PageProps) {
     const series = await airSeriesAt(p.lat, p.lon).catch(() => []);
     setProbe((cur) => (cur && cur.lat === p.lat && cur.lon === p.lon ? { ...p, series } : cur));
   };
-  const timeLabel = new Date(at).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
   const refresh = async () => {
     setRefreshing(true);
@@ -150,8 +153,8 @@ export function AirPage(_: PageProps) {
                 {probePm === undefined
                   ? t('Reading the air here…', 'यहाँ की हवा पढ़ रहे हैं…')
                   : t(
-                      `Here, ${isNow ? 'now' : timeLabel}: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}`,
-                      `यहाँ, ${isNow ? 'अभी' : timeLabel}: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}`,
+                      `Here, now: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}`,
+                      `यहाँ, अभी: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}`,
                     )}
               </span>
               <button
@@ -189,14 +192,6 @@ export function AirPage(_: PageProps) {
       <p className="mt-1.5 text-base text-muted">
         {t('Where and when to play through a smog spell. Tap any spot on the map to read its air.', 'धुंध के दिनों में कहाँ और कब खेलें। किसी भी जगह की हवा जानने के लिए मैप पर टैप करें।')}
       </p>
-      {!isNow && (
-        <p className="reveal mt-3 flex items-center justify-between gap-3 rounded-xl bg-frost/60 px-3 py-2 text-sm">
-          <span>{t(`Showing ${timeLabel}`, `${timeLabel} दिखा रहे हैं`)}</span>
-          <button type="button" className="font-semibold underline underline-offset-4" onClick={() => setAt(now)}>
-            {t('Back to now', 'अभी पर लौटें')}
-          </button>
-        </p>
-      )}
       <ErrorNote message={note} />
 
       {best && v && (
@@ -213,7 +208,17 @@ export function AirPage(_: PageProps) {
       <div className="mt-6 space-y-3">
         {ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
         {ranked.map((r, i) => (
-          <GroundCard key={r.ground.id} r={r} best={i === 0} series={span[r.ground.id]} pm={pmAt(r)} now={now} at={at} onAt={setAt} isNow={isNow} />
+          <GroundCard
+            key={r.ground.id}
+            r={r}
+            best={i === 0}
+            series={span[r.ground.id]}
+            pm={pmAt(r)}
+            now={now}
+            at={atOf(r.ground.id)}
+            onAt={setAtOf(r.ground.id)}
+            isNow={isNowAt(r.ground.id)}
+          />
         ))}
       </div>
 
@@ -347,6 +352,8 @@ function AirWorkings({ a }: { a: GroundAssessment }) {
   );
 }
 
+const shortTime = (ms: number) => new Date(ms).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
 function GroundCard({
   r,
   best,
@@ -379,7 +386,17 @@ function GroundCard({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="text-lg font-semibold">{ground.name}</h3>
-              <p className="mt-0.5 text-xs text-muted">{isNow ? sourceLine(a, f, t) : t('Forecast model, corrected to the stations', 'पूर्वानुमान मॉडल, स्टेशनों से सुधारा')}</p>
+              {isNow ? (
+                <p className="mt-0.5 text-xs text-muted">{sourceLine(a, f, t)}</p>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted">
+                  {t(`Forecast for ${shortTime(at)}`, `${shortTime(at)} का पूर्वानुमान`)}
+                  {' '}
+                  <button type="button" className="font-semibold text-ink underline underline-offset-4" onClick={() => onAt(now)}>
+                    {t('Back to now', 'अभी पर लौटें')}
+                  </button>
+                </p>
+              )}
             </div>
             <div className="shrink-0 text-right">
               <p className="text-xs text-muted">AQI</p>
