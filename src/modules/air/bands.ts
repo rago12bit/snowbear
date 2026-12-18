@@ -46,9 +46,18 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
     };
   }
   const band = (c: string) => t(c.toLowerCase(), BAND_HI[c]);
-  const good = a.category === 'Good' || a.category === 'Satisfactory';
+  const pct = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%' : `${Math.round(c * 100)}%`);
+  // With a range, "good" means likely clean, not just a clean-looking middle.
+  const good = a.chanceClean != null ? a.chanceClean >= 0.6 : a.category === 'Good' || a.category === 'Satisfactory';
   if (good)
-    return { tone: 'safe', title: t('Play now', 'अभी खेलें'), sub: t(`PM2.5 about ${a.pm25}, ${band(a.category)}`, `PM2.5 लगभग ${a.pm25}, ${band(a.category)}`) };
+    return {
+      tone: 'safe',
+      title: t('Play now', 'अभी खेलें'),
+      sub:
+        a.chanceClean != null
+          ? t(`PM2.5 about ${a.pm25}, ${pct(a.chanceClean)} chance it's Satisfactory or better`, `PM2.5 लगभग ${a.pm25}, संतोषजनक या बेहतर होने की ${pct(a.chanceClean)} संभावना`)
+          : t(`PM2.5 about ${a.pm25}, ${band(a.category)}`, `PM2.5 लगभग ${a.pm25}, ${band(a.category)}`),
+    };
   if (w && w.pm25 < a.pm25 * 0.8) {
     const wCat = categorise(w.pm25);
     const harsh = wCat === 'Very poor' || wCat === 'Severe';
@@ -61,8 +70,8 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
             `सबसे साफ़ समय (${windowLabel(w.start, w.end, t)}) में भी हवा ${band(wCat)} रहेगी`,
           )
         : t(
-            `Cleanest ${windowLabel(w.start, w.end, t)}, about ${w.pm25} against ${a.pm25} now`,
-            `सबसे साफ़ ${windowLabel(w.start, w.end, t)}, लगभग ${w.pm25}, अभी ${a.pm25}`,
+            `Cleanest ${windowLabel(w.start, w.end, t)}, about ${w.pm25} against ${a.pm25} now${w.chanceClean != null ? `; ${pct(w.chanceClean)} chance it's Satisfactory` : ''}`,
+            `सबसे साफ़ ${windowLabel(w.start, w.end, t)}, लगभग ${w.pm25}, अभी ${a.pm25}${w.chanceClean != null ? `; संतोषजनक होने की ${pct(w.chanceClean)} संभावना` : ''}`,
           ),
     };
   }

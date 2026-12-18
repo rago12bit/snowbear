@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ChevronRight, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
 import { categorise } from '../../../shared/air';
-import { biasFactor, fogLevel, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
+import { fogLevel, seriesFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
 import { finalStop, toInput, tripFog } from '../fog/tripInput';
@@ -121,7 +121,7 @@ export function TodayPage({ goTo }: PageProps) {
     for (const r of ranked) {
       const series = rawSpan[r.g.id];
       if (!series) continue;
-      const k = biasFactor(r.assessment.pm25, valueAtSmooth(series, start));
+      const k = seriesFactor(r.assessment, r.forecast, series, start);
       out[r.g.id] = series.map((h) => ({ at: h.at, value: h.value * k }));
     }
     return out;

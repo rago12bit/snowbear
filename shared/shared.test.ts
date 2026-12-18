@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assessConnection, predictArrival, shouldAlert, transferDoubt } from './fog.ts';
-import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
+import { assessGround, categorise, chanceUnder, cleanestHours, nowcast, rankGrounds } from './air.ts';
 import { checkPickup, remainingNeed, rerouteOptions, suggestPickups } from './relief.ts';
-import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt, valueAtSmooth } from './forecast.ts';
+import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
@@ -13,31 +13,6 @@ test('air: NAQI bands', () => {
   assert.equal(categorise(25), 'Good');
   assert.equal(categorise(95), 'Poor');
   assert.equal(categorise(300), 'Severe');
-});
-
-test('air: near fresh station dominates a far stale one', () => {
-  const a = assessGround(
-    [
-      { stationId: '1', stationName: 'Near', pm25: 80, distanceKm: 0.5, measuredAt: t(-10) },
-      { stationId: '2', stationName: 'Far', pm25: 300, distanceKm: 12, measuredAt: t(-300) },
-    ],
-    now,
-  );
-  assert.equal(a.confidence, 'high');
-  assert.ok(a.pm25! < 90, `expected near reading to dominate, got ${a.pm25}`);
-});
-
-test('air: only a distant old reading means low confidence', () => {
-  const a = assessGround([{ stationId: '2', stationName: 'Far', pm25: 40, distanceKm: 8, measuredAt: t(-240) }], now);
-  assert.equal(a.confidence, 'low');
-});
-
-test('air: confident moderate ranks above guessed good', () => {
-  const ranked = rankGrounds([
-    { name: 'guess', assessment: { ...assessGround([], now), pm25: 50, confidence: 'low' as const } },
-    { name: 'sure', assessment: { ...assessGround([], now), pm25: 70, confidence: 'high' as const } },
-  ]);
-  assert.equal(ranked[0].name, 'sure');
 });
 
 test('air: cleanest hours bucket by IST', () => {
@@ -126,14 +101,6 @@ test('forecast: best daytime windows, non-overlapping, cleanest first', () => {
   assert.equal(startIst, 14);
   // No window may run past 7 PM IST.
   for (const x of w) assert.ok(new Date(Date.parse(x.end) + 5.5 * 3_600_000).getUTCHours() <= 19);
-});
-
-test('forecast: built forecast applies station bias to next 24h', () => {
-  const series = Array.from({ length: 48 }, (_, i) => ({ at: t(i * 60), value: 100 }));
-  const f = buildAirForecast(series, 150, now);
-  assert.equal(f.factor, 1.5);
-  assert.equal(f.next24[0].value, 150);
-  assert.equal(f.next24.length, 24);
 });
 
 test('forecast: smooth lookup blends between hours', () => {
@@ -331,4 +298,108 @@ test('fog: a platform change at a big junction lowers the chance', () => {
   const big = trip('Kanpur Central');
   assert.equal(big.transferDoubtMin, 13);
   assert.ok(big.makeChance! < small.makeChance!);
+});
+
+// ---------- Clear Air: NowCast, kriging and the bias filter ----------
+
+const station = (name: string, pm25: number, km: number, ageMin: number, extra: Record<string, unknown> = {}) => ({
+  stationId: name,
+  stationName: name,
+  pm25,
+  distanceKm: km,
+  measuredAt: t(-ageMin),
+  ...extra,
+});
+
+test('air: NowCast follows a fast rise and smooths a steady day', () => {
+  const hours = (vals: number[]) => vals.map((v, i) => ({ at: t(-(i + 1) * 60), pm25: v }));
+  // Rising fast: weight floors at 0.5, so the latest hours dominate.
+  const rising = nowcast(hours([200, 150, 100, 60, 40, 30, 30, 30, 30, 30, 30, 30]), now)!;
+  assert.ok(rising > 120 && rising < 200);
+  // Steady: close to the plain average.
+  assert.equal(nowcast(hours(Array(12).fill(80)), now), 80);
+  // Needs two of the last three hours.
+  assert.equal(nowcast(hours([80]).concat({ at: t(-6 * 60), pm25: 80 }), now), null);
+});
+
+test('air: a near, fresh station outweighs a far, stale one', () => {
+  const a = assessGround([station('Near', 80, 0.5, 10), station('Far', 300, 12, 300)], now);
+  assert.ok(a.pm25! < 100, `near reading should dominate, got ${a.pm25}`);
+  const near = a.factors!.find((f) => f.name === 'Near')!;
+  const far = a.factors!.find((f) => f.name === 'Far')!;
+  assert.ok(near.weight! > far.weight!);
+  assert.equal(a.method, 'stations');
+});
+
+test('air: distance and age widen the range', () => {
+  const close = assessGround([station('A', 100, 1, 10)], now);
+  const away = assessGround([station('A', 100, 12, 240)], now);
+  assert.ok(away.high! - away.low! > close.high! - close.low!);
+  assert.equal(close.confidence === 'high' || close.confidence === 'medium', true);
+  assert.equal(away.confidence, 'low');
+});
+
+test('air: stations correct the model where they agree on its error', () => {
+  // The model reads 100 everywhere; stations around read 50% higher than it.
+  const readings = [station('N', 150, 3, 20, { model: 100, lat: 28.63, lon: 77.2 }), station('S', 150, 4, 20, { model: 100, lat: 28.57, lon: 77.2 })];
+  const a = assessGround(readings, now, 120);
+  assert.equal(a.method, 'stations+model');
+  assert.ok(Math.abs(a.pm25! - 180) <= 6, `expected about 120 x 1.5, got ${a.pm25}`);
+  assert.equal(a.factors![0].kind, 'model');
+  assert.equal(a.factors![1].vsModel, 1.5);
+});
+
+test('air: with no station, the model alone gives a wide range', () => {
+  const a = assessGround([], now, 100);
+  assert.equal(a.method, 'model');
+  assert.equal(a.pm25, 100);
+  assert.ok(a.low! < 60 && a.high! > 170);
+  assert.equal(assessGround([], now).pm25, null);
+});
+
+test('air: a sure Moderate ranks above a hopeful Good', () => {
+  const ranked = rankGrounds([
+    { name: 'hopeful', assessment: assessGround([], now, 55) },
+    { name: 'sure', assessment: assessGround([station('A', 70, 0.3, 5)], now) },
+  ]);
+  assert.equal(ranked[0].name, 'sure');
+});
+
+test('air: chance of clean air from a range', () => {
+  assert.ok(Math.abs(chanceUnder(60, 0.3, 60) - 0.5) < 0.001);
+  assert.ok(chanceUnder(30, 0.3, 60) > 0.98);
+  assert.ok(chanceUnder(150, 0.3, 60) < 0.01);
+});
+
+test('forecast: the bias filter learns from stations and drifts back to unsure', () => {
+  const first = updateBias(null, { x: Math.log(1.5), variance: 0.02 }, now);
+  assert.ok(first.x > 0.35 && first.x < Math.log(1.5)); // most of the way, not all
+  assert.ok(first.p < 0.05);
+  const later = updateBias(first, null, new Date(now.getTime() + 24 * 3_600_000));
+  assert.equal(later.x, first.x);
+  assert.ok(later.p > first.p);
+});
+
+test('forecast: the correction fades and the range widens with lead time', () => {
+  const bias = { x: Math.log(2), p: 0.01, at: now.toISOString() };
+  const soon = correction(bias, 0);
+  const late = correction(bias, 24);
+  assert.ok(Math.abs(soon.factor - 2) < 0.01);
+  assert.ok(late.factor < soon.factor && late.factor > 1);
+  assert.ok(late.sd > soon.sd);
+});
+
+test('forecast: a refresh estimates now, learns the bias and forecasts with ranges', () => {
+  const series = Array.from({ length: 48 }, (_, i) => ({ at: t(i * 60 - 60), value: 100 }));
+  const readings = [station('A', 150, 2, 15, { model: 100, lat: 28.6, lon: 77.2 })];
+  const { assessment, forecast } = refreshGround(readings, series, null, now);
+  assert.ok(assessment.pm25! > 130);
+  assert.ok(forecast!.factor > 1.3);
+  assert.equal(forecast!.next24.length, 24);
+  assert.ok(forecast!.low24![0] < forecast!.next24[0].value && forecast!.high24![0] > forecast!.next24[0].value);
+  assert.ok(forecast!.windows.every((w) => w.chanceClean !== undefined));
+  // Next refresh, no station in reach: the learned bias still corrects the model.
+  const again = refreshGround([], series, forecast!.bias, new Date(now.getTime() + 3_600_000));
+  assert.equal(again.assessment.method, 'model');
+  assert.ok(again.assessment.pm25! > 120);
 });

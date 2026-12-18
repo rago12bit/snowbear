@@ -1,7 +1,7 @@
-import { assessGround, categorise, cleanestHours, haversineKm, type GroundAssessment, type HourlyPoint, type Reading } from '../../../shared/air';
-import { buildAirForecast, valueAt } from '../../../shared/forecast';
+import { cleanestHours, haversineKm, nowcast, type HourlyPoint, type Reading } from '../../../shared/air';
+import { refreshGround, type BiasState } from '../../../shared/forecast';
 import { dataClient, listAll, must } from '../data-client';
-import { pm25Forecast } from '../open-meteo';
+import { pm25Forecast, pm25Now } from '../open-meteo';
 
 const API = 'https://api.openaq.org/v3';
 const PM25 = 2; // OpenAQ parameter id for PM2.5
@@ -74,16 +74,34 @@ async function stationData(g: { lat: number; lon: number }): Promise<{ readings:
     const latest = (await latestFor(loc.id)).find((l) => l.sensorsId === sensor.id);
     if (!latest) continue;
     nearestSensor ??= sensor.id;
+    const lat = loc.coordinates.latitude;
+    const lon = loc.coordinates.longitude;
     readings.push({
       stationId: String(loc.id),
       stationName: loc.name,
       pm25: latest.value,
-      distanceKm: haversineKm(g, { lat: loc.coordinates.latitude, lon: loc.coordinates.longitude }),
+      distanceKm: haversineKm(g, { lat, lon }),
       measuredAt: latest.datetime.utc,
+      lat,
+      lon,
+      nowcast: nowcast(await hoursFor(sensor.id)),
     });
   }
+  // The model at each station, so the stations can say how far off it is.
+  const models = await pm25Now(readings.map((r) => ({ lat: r.lat!, lon: r.lon! }))).catch(() => readings.map(() => null));
+  readings.forEach((r, i) => (r.model = models[i]));
   return { readings, history: nearestSensor ? await hoursFor(nearestSensor) : [] };
 }
+
+const parse = <T>(v: unknown): T | null => {
+  if (v == null) return null;
+  if (typeof v !== 'string') return v as T;
+  try {
+    return JSON.parse(v) as T;
+  } catch {
+    return null;
+  }
+};
 
 // Runs on a schedule, and on demand from the app's refreshAir query.
 // Forecasts come from Open-Meteo and need no key; station readings need OpenAQ.
@@ -108,22 +126,8 @@ export const handler = async (): Promise<boolean> => {
         }),
       ]);
 
-      let assessment: GroundAssessment = assessGround(stations.readings, now);
-      // Only trust stations to correct the model when they are reasonably good.
-      const stationPm = assessment.confidence === 'low' ? null : assessment.pm25;
-      const forecast = series.length ? buildAirForecast(series, stationPm, now) : null;
-
-      // No usable station: fall back to the model's estimate for now.
-      const modelNow = valueAt(series, now.toISOString());
-      if (assessment.pm25 === null && modelNow !== undefined) {
-        const pm25 = Math.round(modelNow);
-        assessment = {
-          ...assessment,
-          pm25,
-          category: categorise(pm25),
-          note: 'Estimated from the air-quality forecast model; no nearby station reading.',
-        };
-      }
+      const prevBias = parse<{ bias?: BiasState }>(g.forecast)?.bias ?? null;
+      const { assessment, forecast } = refreshGround(stations.readings, series, prevBias, now);
 
       await must(
         client.models.Ground.update({

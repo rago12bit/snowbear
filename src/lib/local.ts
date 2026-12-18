@@ -3,8 +3,8 @@
 // seeded with sample data. Nothing leaves the browser; a reload resets it.
 
 import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
-import { assessGround, categorise, cleanestHours, haversineKm, type Reading } from '../../shared/air';
-import { buildAirForecast, type FogPoint } from '../../shared/forecast';
+import { categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
+import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
@@ -133,13 +133,25 @@ const STATIONS = [
 
 function refreshAir() {
   for (const g of table('Ground')) {
-    const readings: Reading[] = STATIONS.map((s) => ({
-      stationId: s.id,
-      stationName: s.name,
-      pm25: Math.round(sampleAir(s.lat, s.lon, Date.now() - s.ageMin * 60_000) * s.k),
-      distanceKm: haversineKm({ lat: g.lat, lon: g.lon }, s),
-      measuredAt: at(-s.ageMin),
-    })).filter((r) => r.distanceKm < 25);
+    const readings: Reading[] = STATIONS.map((s) => {
+      const measured = Date.now() - s.ageMin * 60_000;
+      // The station's last 12 hours, for its NowCast.
+      const hours = Array.from({ length: 12 }, (_, i) => {
+        const when = measured - (i + 1) * 3_600_000;
+        return { at: new Date(when).toISOString(), pm25: Math.round(sampleAir(s.lat, s.lon, when + 3_600_000) * s.k) };
+      });
+      return {
+        stationId: s.id,
+        stationName: s.name,
+        pm25: Math.round(sampleAir(s.lat, s.lon, measured) * s.k),
+        distanceKm: haversineKm({ lat: g.lat, lon: g.lon }, s),
+        measuredAt: new Date(measured).toISOString(),
+        lat: s.lat,
+        lon: s.lon,
+        nowcast: nowcast(hours, new Date(measured)),
+        model: Math.round(sampleAir(s.lat, s.lon, Date.now())),
+      };
+    }).filter((r) => r.distanceKm < 25);
     // Three days of hourly history and two of forecast, from the sample day's smog.
     const history = Array.from({ length: 72 }, (_, i) => {
       const when = Date.now() - i * 3_600_000;
@@ -150,10 +162,11 @@ function refreshAir() {
       const when = base + (i - 2) * 3_600_000 + 30 * 60_000;
       return { at: new Date(when).toISOString(), value: Math.round(sampleAir(g.lat, g.lon, when)) };
     });
-    const assessment = assessGround(readings);
+    const prevBias = (g.forecast ? (JSON.parse(g.forecast) as { bias?: BiasState }).bias : null) ?? null;
+    const { assessment, forecast } = refreshGround(readings, series, prevBias);
     patch('Ground', {
       id: g.id,
-      forecast: JSON.stringify(buildAirForecast(series, assessment.confidence === 'low' ? null : assessment.pm25)),
+      forecast: forecast ? JSON.stringify(forecast) : null,
       latest: JSON.stringify(assessment),
       readings: JSON.stringify(readings),
       cleanestHours: JSON.stringify(cleanestHours(history)),
