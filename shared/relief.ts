@@ -8,6 +8,8 @@ export interface Bundle {
   kind: ItemKind;
   quantity: number;
   status: 'AVAILABLE' | 'CLAIMED' | 'DELIVERED';
+  /** Set when claimed for a specific shelter need. */
+  needId?: string | null;
 }
 
 export interface Need {
@@ -23,6 +25,14 @@ export interface Place {
   name: string;
   lat: number;
   lon: number;
+}
+
+/** Quantity still uncovered: asked for, minus delivered, minus pickups already on the way. */
+export function remainingNeed(need: Need, bundles: Bundle[]): number {
+  const onTheWay = bundles
+    .filter((b) => b.status === 'CLAIMED' && b.needId === need.id)
+    .reduce((sum, b) => sum + b.quantity, 0);
+  return Math.max(0, need.quantity - need.fulfilled - onTheWay);
 }
 
 export interface Suggestion {
@@ -55,7 +65,7 @@ export function suggestPickups(
   for (const need of needs) {
     const shelter = shelterById.get(need.shelterId);
     if (!shelter) continue;
-    let remaining = need.quantity - need.fulfilled;
+    let remaining = remainingNeed(need, bundles);
 
     const candidates = bundles
       .filter((b) => b.status === 'AVAILABLE' && b.kind === need.kind && !used.has(b.id))

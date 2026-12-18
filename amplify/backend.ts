@@ -8,19 +8,24 @@ import { data } from './data/resource';
 import { storage } from './storage/resource';
 import { fogCheck } from './functions/fog-check/resource';
 import { airSync } from './functions/air-sync/resource';
-import { recipeIngest } from './functions/recipe-ingest/resource';
+import { recipeStart } from './functions/recipe-start/resource';
 import { recipeAgent } from './functions/recipe-agent/resource';
 
-const backend = defineBackend({ auth, data, storage, fogCheck, airSync, recipeIngest, recipeAgent });
+const backend = defineBackend({ auth, data, storage, fogCheck, airSync, recipeStart, recipeAgent });
+const bucket = backend.storage.resources.bucket;
 
-// recipe-ingest: start Transcribe jobs on new uploads.
-backend.recipeIngest.resources.lambda.addToRolePolicy(
+// recipe-start: Transcribe reads the upload and writes the transcript with this role.
+const startFn = backend.recipeStart.resources.lambda;
+backend.recipeStart.addEnvironment('MEDIA_BUCKET', bucket.bucketName);
+bucket.grantRead(startFn, 'recipes/*');
+bucket.grantPut(startFn, 'transcripts/*');
+startFn.addToRolePolicy(
   new PolicyStatement({ actions: ['transcribe:StartTranscriptionJob'], resources: ['*'] }),
 );
 
 // recipe-agent: read finished transcripts, then structure them with Bedrock.
 const agentFn = backend.recipeAgent.resources.lambda;
-backend.storage.resources.bucket.grantRead(agentFn, 'transcripts/*');
+bucket.grantRead(agentFn, 'transcripts/*');
 agentFn.addToRolePolicy(
   new PolicyStatement({ actions: ['transcribe:GetTranscriptionJob'], resources: ['*'] }),
 );

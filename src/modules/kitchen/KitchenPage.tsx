@@ -71,6 +71,10 @@ function RecipeCard({ recipe, open, onToggle }: { recipe: Recipe; open: boolean;
         <Badge tone={status.tone}>{status.text}</Badge>
       </button>
       {recipe.status === 'FAILED' && <ErrorNote message={recipe.error} />}
+      {(recipe.status === 'TRANSCRIBING' || recipe.status === 'STRUCTURING') &&
+        Date.now() - Date.parse(recipe.updatedAt) > 10 * 60_000 && (
+          <p className="mt-2 text-sm text-muted">This is taking longer than usual. Something may have gone wrong.</p>
+        )}
       {open && (
         <div className="mt-4 space-y-5">
           {src && <video ref={video} src={src} controls className="w-full rounded-lg bg-ink" />}
@@ -144,12 +148,18 @@ function UploadForm() {
     try {
       setProgress(0);
       const path = await uploadRecording(id, file, setProgress);
-      await client.models.Recipe.update({ id, status: 'TRANSCRIBING', videoKey: path });
+      await client.models.Recipe.update({ id, videoKey: path });
+      // The backend marks the recipe FAILED itself if transcription can't start.
+      const started = await client.mutations.startRecipe({ recipeId: id });
+      if (started.errors) {
+        setError(errorText(started.errors));
+        return;
+      }
       setTitle('');
       setCook('');
       setFile(null);
     } catch (err) {
-      await client.models.Recipe.update({ id, status: 'FAILED', error: String(err) });
+      await client.models.Recipe.update({ id, status: 'FAILED', error: `Upload failed: ${String(err)}` });
       setError(String(err));
     } finally {
       setProgress(null);

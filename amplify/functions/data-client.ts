@@ -31,3 +31,10 @@ export async function listAll<T>(
   } while (token);
   return out;
 }
+
+/** Data client calls report failures in `errors` instead of throwing; make them throw. */
+export async function must<T>(call: Promise<{ data: T; errors?: unknown }>, what: string): Promise<T> {
+  const res = await call;
+  if (res.errors) throw new Error(`${what} failed: ${JSON.stringify(res.errors)}`);
+  return res.data;
+}

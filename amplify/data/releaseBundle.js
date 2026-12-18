@@ -14,7 +14,7 @@ export function request(ctx) {
           expressionValues: util.dynamodb.toMapValues({ ':next': 'DELIVERED', ':now': now }),
         }
       : {
-          expression: 'SET #status = :next, updatedAt = :now REMOVE claimedBy, claimedAt',
+          expression: 'SET #status = :next, updatedAt = :now REMOVE claimedBy, claimedAt, needId',
           expressionNames: { '#status': 'status' },
           expressionValues: util.dynamodb.toMapValues({ ':next': 'AVAILABLE', ':now': now }),
         },

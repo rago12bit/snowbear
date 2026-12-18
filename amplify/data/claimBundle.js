@@ -4,17 +4,19 @@ import { util } from '@aws-appsync/utils';
 // instead of silently overwriting the first.
 export function request(ctx) {
   const now = util.time.nowISO8601();
+  const values = { ':claimed': 'CLAIMED', ':who': ctx.identity.sub, ':now': now };
+  let set = '#status = :claimed, claimedBy = :who, claimedAt = :now, updatedAt = :now';
+  if (ctx.args.needId) {
+    set += ', needId = :need';
+    values[':need'] = ctx.args.needId;
+  }
   return {
     operation: 'UpdateItem',
     key: util.dynamodb.toMapValues({ id: ctx.args.bundleId }),
     update: {
-      expression: 'SET #status = :claimed, claimedBy = :who, claimedAt = :now, updatedAt = :now',
+      expression: `SET ${set}`,
       expressionNames: { '#status': 'status' },
-      expressionValues: util.dynamodb.toMapValues({
-        ':claimed': 'CLAIMED',
-        ':who': ctx.identity.sub,
-        ':now': now,
-      }),
+      expressionValues: util.dynamodb.toMapValues(values),
     },
     condition: {
       expression: '#status = :available',

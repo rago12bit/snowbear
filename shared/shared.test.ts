@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assessConnection, shouldAlert, staleness } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
 import { findVagueQuantities, flagVagueness, segmentsFromTranscribe } from './recipe.ts';
-import { suggestPickups } from './relief.ts';
+import { remainingNeed, suggestPickups } from './relief.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
 const t = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
@@ -150,4 +150,27 @@ test('relief: nearest bundles fill a need, each used once', () => {
   );
   assert.equal(out.length, 1);
   assert.equal(out[0].bundleId, 'b2');
+});
+
+test('relief: pickups on the way and deliveries reduce what a shelter still needs', () => {
+  const need = { id: 'n1', shelterId: 's1', kind: 'blanket' as const, quantity: 30, fulfilled: 10 };
+  const bundles = [
+    { id: 'b1', pointId: 'p1', kind: 'blanket' as const, quantity: 8, status: 'CLAIMED' as const, needId: 'n1' },
+    { id: 'b2', pointId: 'p1', kind: 'blanket' as const, quantity: 50, status: 'CLAIMED' as const, needId: 'other' },
+  ];
+  assert.equal(remainingNeed(need, bundles), 12);
+  assert.equal(remainingNeed({ ...need, fulfilled: 40 }, []), 0);
+});
+
+test('relief: a fully covered need gets no suggestions', () => {
+  const out = suggestPickups(
+    [
+      { id: 'b1', pointId: 'p1', kind: 'blanket', quantity: 10, status: 'CLAIMED', needId: 'n1' },
+      { id: 'b2', pointId: 'p1', kind: 'blanket', quantity: 10, status: 'AVAILABLE' },
+    ],
+    [{ id: 'n1', shelterId: 's1', kind: 'blanket', quantity: 10, fulfilled: 0 }],
+    [{ id: 'p1', name: 'P', lat: 28.6, lon: 77.2 }],
+    [{ id: 's1', name: 'S', lat: 28.61, lon: 77.21 }],
+  );
+  assert.equal(out.length, 0);
 });

@@ -137,10 +137,13 @@ function refreshAir() {
   return true;
 }
 
-function claimBundle({ bundleId }: { bundleId: string }) {
+function claimBundle({ bundleId, needId }: { bundleId: string; needId?: string }) {
   const b = table('Bundle').find((r) => r.id === bundleId);
   if (!b || b.status !== 'AVAILABLE') return { data: null, errors: [{ message: 'Someone else already claimed this bundle.' }] };
-  return { data: patch('Bundle', { id: bundleId, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: now() }), errors: undefined };
+  return {
+    data: patch('Bundle', { id: bundleId, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: now(), needId: needId ?? null }),
+    errors: undefined,
+  };
 }
 
 function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: boolean }) {
@@ -148,9 +151,13 @@ function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: 
   if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) {
     return { data: null, errors: [{ message: 'You are not holding this bundle.' }] };
   }
+  if (delivered && b.needId) {
+    const need = table('Need').find((n) => n.id === b.needId);
+    if (need) patch('Need', { id: need.id, fulfilled: (need.fulfilled ?? 0) + b.quantity });
+  }
   const next = delivered
     ? { status: 'DELIVERED' }
-    : { status: 'AVAILABLE', claimedBy: null, claimedAt: null };
+    : { status: 'AVAILABLE', claimedBy: null, claimedAt: null, needId: null };
   return { data: patch('Bundle', { id: bundleId, ...next }), errors: undefined };
 }
 
@@ -228,7 +235,7 @@ export async function localUpload(path: string, file: File, onProgress: (pct: nu
   }
   blobs.set(path, URL.createObjectURL(file));
   const recipeId = path.split('/')[2];
-  setTimeout(() => patch('Recipe', { id: recipeId, status: 'STRUCTURING' }), 2500);
+  setTimeout(() => patch('Recipe', { id: recipeId, status: 'STRUCTURING' }), 2500); // after startRecipe
   setTimeout(() => {
     const title = table('Recipe').find((r) => r.id === recipeId)?.title ?? 'Recipe';
     patch('Recipe', {
@@ -255,6 +262,10 @@ export function createLocalClient() {
     mutations: {
       claimBundle: async (args: { bundleId: string }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
+      startRecipe: async ({ recipeId }: { recipeId: string }) => {
+        patch('Recipe', { id: recipeId, status: 'TRANSCRIBING' });
+        return { data: true, errors: undefined };
+      },
     },
   };
 }

@@ -1,5 +1,5 @@
 import { assessConnection, shouldAlert, type ConnectionInput, type Leg } from '../../../shared/fog';
-import { dataClient, listAll } from '../data-client';
+import { dataClient, listAll, must } from '../data-client';
 
 interface LiveStatus {
   delayMin: number;
@@ -40,7 +40,7 @@ export const handler = async (): Promise<boolean> => {
   for (const trip of trips) {
     // Skip journeys whose second leg left more than an hour ago.
     if (Date.parse(trip.second.scheduledDep) < now.getTime() - 3_600_000) {
-      await client.models.Trip.update({ id: trip.id, active: false });
+      await must(client.models.Trip.update({ id: trip.id, active: false }), 'archive trip');
       continue;
     }
 
@@ -56,23 +56,29 @@ export const handler = async (): Promise<boolean> => {
     };
     const result = assessConnection(input, now);
 
-    await client.models.Trip.update({
-      id: trip.id,
-      first: input.first,
-      second: input.second,
-      lastLevel: result.level,
-      lastMessage: result.message,
-      checkedAt: now.toISOString(),
-    });
+    await must(
+      client.models.Trip.update({
+        id: trip.id,
+        first: input.first,
+        second: input.second,
+        lastLevel: result.level,
+        lastMessage: result.message,
+        checkedAt: now.toISOString(),
+      }),
+      'update trip',
+    );
 
     if (shouldAlert(trip.lastLevel ?? undefined, result.level)) {
-      await client.models.Alert.create({
-        source: 'fog',
-        title: result.level === 'missed' ? 'Connection at risk' : 'Connection getting tight',
-        body: result.message,
-        refId: trip.id,
-        owner: trip.owner,
-      });
+      await must(
+        client.models.Alert.create({
+          source: 'fog',
+          title: result.level === 'missed' ? 'Connection at risk' : 'Connection getting tight',
+          body: result.message,
+          refId: trip.id,
+          owner: trip.owner,
+        }),
+        'create alert',
+      );
     }
   }
   return true;
