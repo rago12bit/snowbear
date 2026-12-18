@@ -24,7 +24,11 @@ export function useScrub({ onStart, onPick, onEnd }: { onStart?: () => void; onP
   };
   const begin = (e: PointerEvent<Element>) => {
     state.current = { id: e.pointerId, x: e.clientX, y: e.clientY, active: true };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer is already gone; the pick below still counts.
+    }
     onStart?.();
     onPick(e.clientX);
   };
