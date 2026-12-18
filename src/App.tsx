@@ -135,6 +135,18 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
           <BearMark className="h-7 w-7" />
           <span className="board text-xl text-ink">Snowbear</span>
         </button>
+        {localMode && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="rounded-full bg-ink px-2.5 py-1 text-xs font-semibold text-paper" title={demoMode ? t('Nothing you do here is saved.', 'यहाँ कुछ सेव नहीं होता।') : undefined}>
+              {demoMode ? t('Sample day', 'नमूना दिन') : t('Local preview', 'लोकल प्रीव्यू')}
+            </span>
+            {demoMode && hasBackend && (
+              <button onClick={leaveDemo} className="min-h-9 rounded-full px-2 font-semibold text-ice-deep underline-offset-2 hover:underline">
+                {t('Sign in', 'साइन इन')}
+              </button>
+            )}
+          </div>
+        )}
         {onSignOut && (
           <button onClick={onSignOut} className="text-muted" aria-label={t('Sign out', 'साइन आउट')}>
             <LogOut size={18} />
@@ -144,7 +156,8 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
 
       <div className="relative z-10 flex min-w-0 flex-1 flex-col lg:h-dvh">
         {localMode && (
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-ink px-4 py-2 text-center text-sm text-paper">
+          // Phones carry this in the header instead, to leave the map its room.
+          <div className="hidden flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-ink px-4 py-2 text-center text-sm text-paper lg:flex">
             {demoMode
               ? t(
                   'Sample day: a foggy, smoggy December morning in Delhi. Try anything; nothing is saved.',
