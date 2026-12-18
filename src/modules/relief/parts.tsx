@@ -75,16 +75,19 @@ export function Quantity({ value, onChange, kind }: { value: number; onChange: (
         min={1}
         value={value}
         onChange={(e) => onChange(Math.max(1, Math.min(999, Math.round(Number(e.target.value) || 1))))}
-        className="board h-12 w-20 rounded-xl border border-line bg-card text-center text-3xl text-ink outline-none focus:border-ice"
+        className="qty-input h-12 w-20 rounded-xl border border-line bg-card text-center text-2xl font-semibold tabular-nums text-ink outline-none focus:border-ice"
         aria-label="How many"
       />
       <button type="button" onClick={() => step(1)} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-card hover:border-ice" aria-label="More">
         <Plus size={18} />
       </button>
-      <span className="text-base text-muted">{plural(value, kind).replace(/^\d+ /, '')}</span>
+      <span className="text-base font-medium text-ink">{plural(value, kind).replace(/^\d+ /, '')}</span>
       <span className="ml-auto flex gap-1.5">
         {[5, 10, 25].map((n) => (
-          <button key={n} type="button" onClick={() => onChange(n)} className={cx('rounded-full border px-2.5 py-1 text-xs', value === n ? 'border-ice bg-frost text-ice-deep' : 'border-line bg-card text-muted hover:text-ink')}>
+          <button key={n} type="button" onClick={() => onChange(n)} className={cx(
+              'grid h-9 min-w-10 place-items-center rounded-full border px-2.5 text-sm font-medium tabular-nums transition-colors',
+              value === n ? 'border-ice bg-frost text-ice-deep' : 'border-line bg-card text-muted hover:border-ice/50 hover:text-ink',
+            )}>
             {n}
           </button>
         ))}
