@@ -35,6 +35,8 @@ const schema = a
         /** FogPoint[] from shared/forecast.ts, refreshed hourly */
         fogForecast: a.json(),
         fogCheckedAt: a.datetime(),
+        /** AlertMemory from shared/fog.ts: what the rider was last told, so alerts don't repeat. */
+        alertMemory: a.json(),
         // Declared so updates made by background jobs carry it and reach the owner's live subscription.
         owner: a.string(),
       })
@@ -49,6 +51,18 @@ const schema = a
         refId: a.id(),
         read: a.boolean().default(false),
         // Declared so background jobs can address an alert to a trip's owner.
+        owner: a.string(),
+      })
+      .authorization((allow) => [allow.owner()]),
+
+    // ---------- Devices that asked for push notifications ----------
+    PushSub: a
+      .model({
+        endpoint: a.string().required(),
+        p256dh: a.string().required(),
+        auth: a.string().required(),
+        /** Browser and platform, so a list of devices reads sensibly. */
+        device: a.string(),
         owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),

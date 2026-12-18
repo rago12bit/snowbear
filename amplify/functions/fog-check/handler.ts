@@ -1,6 +1,7 @@
-import { assessConnection, shouldAlert, type ConnectionInput, type Leg } from '../../../shared/fog';
+import { assessConnection, decideAlert, type AlertMemory, type ConnectionInput, type Leg } from '../../../shared/fog';
 import { valueAt, type FogPoint } from '../../../shared/forecast';
 import { dataClient, listAll, must } from '../data-client';
+import { notify } from '../notify';
 import { geocodeIndia, visibilityForecast } from '../open-meteo';
 
 const FOG_REFRESH_MS = 60 * 60_000;
@@ -93,6 +94,9 @@ export const handler = async (): Promise<boolean> => {
       })),
     };
     const result = assessConnection(input, now);
+    // Journeys from before alert memory: start from the level they were last shown.
+    const memory = (parseJson(trip.alertMemory) as AlertMemory | null) ?? (trip.lastLevel ? { told: trip.lastLevel } : null);
+    const decision = decideAlert(memory, result, input, now);
 
     await must(
       client.models.Trip.update({
@@ -102,27 +106,18 @@ export const handler = async (): Promise<boolean> => {
         lastLevel: result.level,
         lastMessage: result.message,
         checkedAt: now.toISOString(),
+        alertMemory: JSON.stringify(decision.memory),
         ...(stale ? { fogForecast: JSON.stringify(fog), fogCheckedAt: now.toISOString() } : {}),
       }),
       'update trip',
     );
 
-    if (shouldAlert(trip.lastLevel ?? undefined, result.level)) {
-      await must(
-        client.models.Alert.create({
-          source: 'fog',
-          title: !trip.second
-            ? result.level === 'missed'
-              ? 'Train running late'
-              : 'Train may run late'
-            : result.level === 'missed'
-              ? 'Connection at risk'
-              : 'Connection getting tight',
-          body: result.message,
-          refId: trip.id,
-          owner: trip.owner,
-        }),
-        'create alert',
+    if (decision.send && trip.owner) {
+      await notify(
+        client,
+        trip.owner,
+        { source: 'fog', title: decision.send.title, body: decision.send.body, refId: trip.id },
+        { url: '/?tab=fog', tag: `trip-${trip.id}` },
       );
     }
   }

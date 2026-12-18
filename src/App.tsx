@@ -75,7 +75,18 @@ function Gate() {
 }
 
 function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => void }) {
-  const [tab, setTab] = useState<TabId>('home');
+  // A notification opens the app on its tab (?tab=fog), or, if already open, asks it to switch.
+  const [tab, setTab] = useState<TabId>(() => {
+    const asked = new URLSearchParams(location.search).get('tab');
+    return TABS.some((x) => x.id === asked) ? (asked as TabId) : 'home';
+  });
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'open-tab' && TABS.some((x) => x.id === e.data.tab)) setTab(e.data.tab);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, []);
   const { Page } = TABS.find((x) => x.id === tab)!;
   const t = useT();
 
