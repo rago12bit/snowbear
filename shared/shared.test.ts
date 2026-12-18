@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assessConnection, predictArrival, shouldAlert, transferDoubt } from './fog.ts';
-import { assessGround, categorise, chanceUnder, cleanestHours, nowcast, rankGrounds } from './air.ts';
+import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds } from './air.ts';
 import { checkPickup, remainingNeed, rerouteOptions, suggestPickups } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
@@ -402,4 +402,16 @@ test('forecast: a refresh estimates now, learns the bias and forecasts with rang
   const again = refreshGround([], series, forecast!.bias, new Date(now.getTime() + 3_600_000));
   assert.equal(again.assessment.method, 'model');
   assert.ok(again.assessment.pm25! > 120);
+});
+
+test('air: NowCast from 15-minute measurements, anchored at the latest one', () => {
+  // Steady 60 for hours, then 120 in the latest hour; the history feed would lag, these don't.
+  const points = [];
+  for (let m = -12 * 60; m < 30; m += 15) points.push({ start: t(m), value: m >= -30 ? 120 : 60 });
+  const hours = hourlyFromMeasurements(points);
+  assert.equal(hours[0].pm25 > 60, true);
+  const nc = nowcastAt(hours, t(30))!;
+  assert.ok(nc > 70 && nc < 120, `expected between, got ${nc}`);
+  // Anchored at the latest measurement, so a late check still gets a NowCast.
+  assert.equal(nowcastAt(hours, t(30)), nowcast(hours, new Date(Math.ceil(Date.parse(t(30)) / 3_600_000) * 3_600_000)));
 });
