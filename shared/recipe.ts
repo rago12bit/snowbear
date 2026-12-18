@@ -16,6 +16,8 @@ export interface StructuredRecipe {
   servings?: string;
   ingredients: { item: string; amount?: string; vague?: boolean }[];
   steps: RecipeStep[];
+  /** 'ai' when a language model wrote it up, 'rules' for the model-free fallback. */
+  method?: 'ai' | 'rules';
 }
 
 // Hindi, Hinglish and English phrases that stand in for a real measurement.
@@ -35,13 +37,30 @@ const VAGUE = [
   'a pinch',
   'to taste',
   'eyeball',
-];
+  // The same, as Hindi dictation writes them.
+  'थोड़ा सा',
+  'थोड़ी सी',
+  'थोड़ा',
+  'थोड़ी',
+  'अंदाज़ से',
+  'अंदाज से',
+  'अंदाजे से',
+  'जितना चाहिए',
+  'स्वाद अनुसार',
+  'स्वादानुसार',
+  'मुट्ठी भर',
+  'चुटकी भर',
+  'एक चुटकी',
+].map((v) => v.normalize('NFC'));
 
-const VAGUE_RE = new RegExp(`\\b(${VAGUE.map((v) => v.replace(/ /g, '\\s+')).join('|')})\\b`, 'gi');
+// \b only understands ASCII, so word edges are spelled out to cover Devanagari.
+export const WORD_START = '(?<![\\p{L}\\p{M}])';
+export const WORD_END = '(?![\\p{L}\\p{M}])';
+const VAGUE_RE = new RegExp(`${WORD_START}(${VAGUE.map((v) => v.replace(/ /g, '\\s+')).join('|')})${WORD_END}`, 'giu');
 
 /** Vague-quantity phrases in a line of speech, normalised to lower case. */
 export function findVagueQuantities(text: string): string[] {
-  return [...new Set([...text.matchAll(VAGUE_RE)].map((m) => m[1].toLowerCase().replace(/\s+/g, ' ')))];
+  return [...new Set([...text.normalize('NFC').matchAll(VAGUE_RE)].map((m) => m[1].toLowerCase().replace(/\s+/g, ' ')))];
 }
 
 export interface TranscriptSegment {
