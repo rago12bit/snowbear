@@ -29,6 +29,18 @@ const sampleWind: WindField = (ms) => {
 };
 
 const seriesCache = new Map<string, { at: number; series: HourValue[] }>();
+
+/** PM2.5 at any spot, two days back and two ahead: the sample day, or the Open-Meteo model. */
+export async function airSeriesAt(lat: number, lon: number): Promise<HourValue[]> {
+  if (localMode) {
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    return Array.from({ length: 97 }, (_, i) => {
+      const at = base + (i - 48) * 3_600_000;
+      return { at: new Date(at).toISOString(), value: Math.round(sampleAir(lat, lon, at)) };
+    });
+  }
+  return pm25Span(lat, lon);
+}
 const FRESH = 30 * 60_000;
 
 /** PM2.5 for each ground over the past two days and the next two. */

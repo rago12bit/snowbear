@@ -103,7 +103,7 @@ export function CookMode({
 
         {at === 0 ? (
           <>
-            <h2 className="board text-[40px]">{t('What you need', 'क्या चाहिए')}</h2>
+            <h2 className="board text-4xl">{t('What you need', 'क्या चाहिए')}</h2>
             {recipe.servings && <p className="mt-1 text-muted">{t(`Serves ${recipe.servings}`, `${recipe.servings} लोगों के लिए`)}</p>}
             <ul className="mt-5 space-y-1">
               {recipe.ingredients.map((ing, i) => (
@@ -136,7 +136,7 @@ export function CookMode({
                   ))}
                 </ul>
                 <a
-                  className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-[15px] font-semibold hover:border-fog"
+                  className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
                   href={`https://wa.me/?text=${encodeURIComponent(
                     `${t(`Making ${recipe.title} your way. A few questions:`, `${recipe.title} आपके तरीक़े से बना रहे हैं। कुछ सवाल:`)}\n${questions.map((q) => `- ${q}`).join('\n')}`,
                   )}`}
@@ -152,7 +152,7 @@ export function CookMode({
           step && (
             <>
               <p className="board text-[64px] text-fog">{step.order}</p>
-              <p className="mt-2 text-[26px] leading-snug font-medium sm:text-[30px]">{step.instruction}</p>
+              <p className="mt-2 text-2xl leading-snug font-medium sm:text-3xl">{step.instruction}</p>
 
               {step.cues.length > 0 && (
                 <div className="mt-6 flex gap-3 rounded-2xl bg-ink p-5 text-paper">
@@ -169,7 +169,7 @@ export function CookMode({
               )}
 
               {step.askTheCook.length > 0 && (
-                <p className="mt-5 flex flex-wrap items-center gap-2 text-[15px]">
+                <p className="mt-5 flex flex-wrap items-center gap-2 text-base">
                   <span className="text-muted">{t(`Ask ${who} how much:`, `${who} से पूछें कितना:`)}</span>
                   {step.askTheCook.map((q) => (
                     <span key={q} className="rounded-full bg-sodium/15 px-3 py-1 font-semibold text-sodium-ink">

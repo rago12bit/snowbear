@@ -114,3 +114,21 @@ export function haversineKm(a: { lat: number; lon: number }, b: { lat: number; l
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
+
+// India National AQI: PM2.5 (µg/m³, 24-hour) breakpoints and their index ranges.
+const AQI_STEPS: [number, number, number, number][] = [
+  [0, 30, 0, 50],
+  [30, 60, 50, 100],
+  [60, 90, 100, 200],
+  [90, 120, 200, 300],
+  [120, 250, 300, 400],
+  [250, 380, 400, 500],
+];
+
+/** The AQI sub-index for a PM2.5 value, on India's National AQI scale (0 to 500). */
+export function aqiFromPm25(pm25: number): number {
+  const v = Math.max(0, pm25);
+  const step = AQI_STEPS.find(([, hi]) => v <= hi) ?? AQI_STEPS[AQI_STEPS.length - 1];
+  const [lo, hi, aLo, aHi] = step;
+  return Math.min(500, Math.round(aLo + ((Math.min(v, hi) - lo) / (hi - lo)) * (aHi - aLo)));
+}

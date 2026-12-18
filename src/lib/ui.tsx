@@ -20,7 +20,7 @@ export function PageHeader({ title, lede, action }: { title: string; lede?: stri
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="board text-4xl text-ink">{title}</h1>
-        {lede && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-muted">{lede}</p>}
+        {lede && <p className="mt-2 max-w-[62ch] text-base leading-relaxed text-muted">{lede}</p>}
       </div>
       {action}
     </div>
@@ -47,7 +47,7 @@ export function Board({ tone, children, sub }: { tone: Tone; children: ReactNode
         <Signal tone={tone} size={12} />
       </span>
       <div>
-        <p className="board text-[28px] text-ink sm:text-[32px]">{children}</p>
+        <p className="board text-2xl text-ink sm:text-3xl">{children}</p>
         {sub && <p className="mt-1.5 text-sm text-muted">{sub}</p>}
       </div>
     </div>
@@ -63,7 +63,7 @@ export function Button({
     <button
       {...props}
       className={cx(
-        'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+        'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
         variant === 'primary' && 'bg-ink text-paper hover:bg-ink/85',
         variant === 'ghost' && 'border border-line bg-card text-ink hover:border-fog',
         variant === 'danger' && 'border border-stop/50 text-stop hover:bg-stop/10',
@@ -105,7 +105,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 const inputClass =
-  'w-full min-h-10 rounded-xl border border-line bg-card px-3 py-2 text-[15px] text-ink placeholder:text-muted/60 outline-none focus:border-ink';
+  'w-full min-h-10 rounded-xl border border-line bg-card px-3 py-2 text-base text-ink placeholder:text-muted/60 outline-none focus:border-ink';
 
 export const Input = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input {...props} className={cx(inputClass, props.className)} />

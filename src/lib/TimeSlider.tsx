@@ -106,7 +106,7 @@ export function TimeSlider({
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2 text-sm">
-          <span className="board text-[20px]">{slotLabel(start, value, lang)}</span>
+          <span className="board text-xl">{slotLabel(start, value, lang)}</span>
           <span className="truncate text-xs text-muted tabular-nums">{readout}</span>
         </div>
         <div className={cx('relative', profile ? 'mt-1' : 'mt-1.5')}>
@@ -157,7 +157,7 @@ export function TimeSlider({
             />
           </div>
           {min < 0 && (
-            <div className="relative mx-[9px] h-3 text-[10px] text-muted" aria-hidden>
+            <div className="relative mx-[9px] h-3 text-xs text-muted" aria-hidden>
               <span className="absolute left-0">{t(`${-min} h ago`, `${-min} घंटे पहले`)}</span>
               <span className="absolute -translate-x-1/2" style={{ left: pct(0) }}>
                 {t('Now', 'अभी')}

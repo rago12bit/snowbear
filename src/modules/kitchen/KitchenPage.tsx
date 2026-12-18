@@ -70,7 +70,7 @@ function RecipeCard({ recipe, onCook }: { recipe: Recipe; onCook: () => void }) 
           <Signal tone={status.tone} size={9} pulse={status.tone === 'tight' && !stale} />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="board text-[26px]">{data?.title || recipe.title}</h3>
+          <h3 className="board text-2xl">{data?.title || recipe.title}</h3>
           <p className="mt-1 text-sm text-muted">
             {t(status.text, status.hi)}
             {recipe.cook ? t(`, as ${recipe.cook} makes it`, `, ${recipe.cook} के तरीक़े से`) : ''}

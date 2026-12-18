@@ -43,7 +43,7 @@ export function agoT(t: T, iso?: string | null) {
 export function LangSwitch({ className }: { className?: string }) {
   const { lang, setLang } = useLang();
   return (
-    <div role="group" aria-label="Language / भाषा" className={`inline-flex rounded-full border border-line bg-card p-0.5 text-[13px] ${className ?? ''}`}>
+    <div role="group" aria-label="Language / भाषा" className={`inline-flex rounded-full border border-line bg-card p-0.5 text-sm ${className ?? ''}`}>
       {(
         [
           ['en', 'EN'],

@@ -354,3 +354,15 @@ test('fog: a direct train is judged by how late it gets in', () => {
   const foggy = assessConnection({ first, fog: [{ place: 'Indore', at: first.scheduledArr, visibilityM: 80 }] }, now);
   assert.equal(foggy.level, 'tight');
 });
+
+test('air: PM2.5 to India AQI follows the national breakpoints', async () => {
+  const { aqiFromPm25 } = await import('./air.ts');
+  assert.equal(aqiFromPm25(0), 0);
+  assert.equal(aqiFromPm25(30), 50);
+  assert.equal(aqiFromPm25(60), 100);
+  assert.equal(aqiFromPm25(90), 200);
+  assert.equal(aqiFromPm25(120), 300);
+  assert.equal(aqiFromPm25(250), 400);
+  assert.equal(aqiFromPm25(105), 250);
+  assert.equal(aqiFromPm25(900), 500);
+});

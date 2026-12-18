@@ -17,14 +17,25 @@ export interface TripRoute {
   replan: boolean;
 }
 
-export function tripRoute(trip: Trip, live: ConnectionAssessment, places: Places): TripRoute | null {
+/**
+ * `rail` holds each leg's running path from the timetable when known; legs
+ * without one are drawn as a smooth curve through the geocoded stations.
+ */
+export function tripRoute(trip: Trip, live: ConnectionAssessment, places: Places, rail?: (LatLon[] | null)[]): TripRoute | null {
   const names = trip.second ? [trip.first.from, trip.first.to, trip.second.to] : [trip.first.from, trip.first.to];
   const stops = names.map((n) => places[n]);
-  if (!stops[0] || !stops[1]) return null;
-  const known = stops.filter((p): p is { lat: number; lon: number } => !!p).map((p) => [p.lat, p.lon] as LatLon);
-  const { points, stopIndex } = smoothPath(known);
-  const legs = [points.slice(0, stopIndex[1] + 1)];
-  if (stopIndex.length > 2) legs.push(points.slice(stopIndex[1]));
+  let legs: LatLon[][] = [];
+  if (stops[0] && stops[1]) {
+    const known = stops.filter((p): p is { lat: number; lon: number } => !!p).map((p) => [p.lat, p.lon] as LatLon);
+    const { points, stopIndex } = smoothPath(known);
+    legs = [points.slice(0, stopIndex[1] + 1)];
+    if (stopIndex.length > 2) legs.push(points.slice(stopIndex[1]));
+  }
+  rail?.forEach((path, i) => {
+    if (path && path.length >= 2) legs[i] = smoothPath(path, 6).points;
+  });
+  if (!legs[0]) return null;
+  legs = legs.filter(Boolean);
 
   const timed: TimedLeg[] = [
     {
