@@ -1,6 +1,8 @@
 import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, type HourlyPoint, type Reading } from '../../../shared/air';
 import { refreshGround, type BiasState } from '../../../shared/forecast';
+import { decideAirAlert, type AirAlertMemory } from '../../../shared/airAlert';
 import { dataClient, listAll, must } from '../data-client';
+import { notify } from '../notify';
 import { pm25Forecast, pm25Now } from '../open-meteo';
 
 const API = 'https://api.openaq.org/v3';
@@ -148,6 +150,8 @@ export const handler = async (): Promise<boolean> => {
 
       const prevBias = parse<{ bias?: BiasState }>(g.forecast)?.bias ?? null;
       const { assessment, forecast } = refreshGround(stations.readings, series, prevBias, now);
+      // Tell the owner about a playable window ahead, once, or that it fell through.
+      const decision = decideAirAlert(parse<AirAlertMemory>(g.alertMemory), g.name, assessment, forecast, now);
 
       await must(
         client.models.Ground.update({
@@ -157,9 +161,13 @@ export const handler = async (): Promise<boolean> => {
           cleanestHours: JSON.stringify(cleanestHours(stations.history)),
           forecast: forecast ? JSON.stringify(forecast) : null,
           latestAt: now.toISOString(),
+          alertMemory: JSON.stringify(decision.memory),
         }),
         'update ground',
       );
+      if (decision.send && g.owner) {
+        await notify(client, g.owner, { source: 'air', title: decision.send.title, body: decision.send.body, refId: g.id }, { url: '/?tab=air', tag: `ground-${g.id}` });
+      }
     } catch (err) {
       console.error(`air sync failed for ground ${g.id}`, err);
     }

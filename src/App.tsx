@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { I18n } from 'aws-amplify/utils';
-import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
+import { signOut } from 'aws-amplify/auth';
+import { useAuthState } from './lib/auth';
 import { ArrowLeft, HandHeart, LogOut, Map as MapIcon, Snowflake, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { demoMode, hasBackend, leaveDemo, localMode } from './lib/amplify';
 import { Landing } from './Landing';
@@ -9,11 +10,13 @@ import { LangProvider, SIGN_IN_HINDI, useLang, useT } from './lib/i18n';
 import { WinterBackdrop } from './lib/WinterBackdrop';
 import { BearMark } from './modules/home/Bears';
 import type { TabId } from './lib/nav';
-import { HomePage } from './modules/home/HomePage';
-import { TodayPage } from './modules/today/TodayPage';
-import { FogPage } from './modules/fog/FogPage';
-import { AirPage } from './modules/air/AirPage';
-import { ReliefPage } from './modules/relief/ReliefPage';
+
+// Each screen loads when first opened, so the first visit downloads only what it shows.
+const HomePage = lazy(() => import('./modules/home/HomePage').then((m) => ({ default: m.HomePage })));
+const TodayPage = lazy(() => import('./modules/today/TodayPage').then((m) => ({ default: m.TodayPage })));
+const FogPage = lazy(() => import('./modules/fog/FogPage').then((m) => ({ default: m.FogPage })));
+const AirPage = lazy(() => import('./modules/air/AirPage').then((m) => ({ default: m.AirPage })));
+const ReliefPage = lazy(() => import('./modules/relief/ReliefPage').then((m) => ({ default: m.ReliefPage })));
 
 const TABS = [
   { id: 'home', short: 'Home', hi: 'होम', Icon: Snowflake, Page: HomePage },
@@ -40,35 +43,41 @@ function Root() {
   // ?landing shows the front page even when signed in (handy for previews).
   if (new URLSearchParams(location.search).has('landing')) return <Landing onSignIn={() => location.assign(location.pathname)} />;
   if (localMode) return <Shell account={demoMode ? t('Sample day', 'नमूना दिन') : t('Local preview', 'लोकल प्रीव्यू')} />;
-  return (
-    <Authenticator.Provider>
-      <Gate />
-    </Authenticator.Provider>
-  );
+  return <Gate />;
 }
+
+const SignIn = lazy(() => import('./SignIn'));
 
 /** Signed out: the landing page, or the sign-in form once asked for. */
 function Gate() {
-  const { authStatus } = useAuthenticator((c) => [c.authStatus]);
+  const auth = useAuthState();
   const [signingIn, setSigningIn] = useState(false);
   const t = useT();
-  if (authStatus === 'configuring') return null;
-  if (authStatus !== 'authenticated' && !signingIn) return <Landing onSignIn={() => setSigningIn(true)} />;
+  if (auth.status === 'configuring') return null;
+  if (auth.status === 'signedIn')
+    return (
+      <Shell
+        account={auth.account}
+        onSignOut={() => {
+          setSigningIn(false);
+          void signOut();
+        }}
+      />
+    );
+  if (!signingIn) return <Landing onSignIn={() => setSigningIn(true)} />;
   return (
-    <div className={authStatus === 'authenticated' ? undefined : 'relative py-10'}>
-      {authStatus !== 'authenticated' && (
-        <>
-          <WinterBackdrop />
-          <div className="relative mx-auto mb-6 flex w-fit items-center gap-4">
-            <button onClick={() => setSigningIn(false)} className="flex items-center gap-2 text-sm text-muted hover:text-ink">
-              <ArrowLeft size={16} /> {t('Back', 'वापस')}
-            </button>
-          </div>
-        </>
-      )}
+    <div className="relative py-10">
+      <WinterBackdrop />
+      <div className="relative mx-auto mb-6 flex w-fit items-center gap-4">
+        <button onClick={() => setSigningIn(false)} className="flex items-center gap-2 text-sm text-muted hover:text-ink">
+          <ArrowLeft size={16} /> {t('Back', 'वापस')}
+        </button>
+      </div>
       {/* Above the snowy backdrop, which is fixed behind everything. */}
-      <div className={authStatus === 'authenticated' ? undefined : 'relative z-10'}>
-        <Authenticator>{({ signOut, user }) => <Shell account={user?.signInDetails?.loginId} onSignOut={signOut} />}</Authenticator>
+      <div className="relative z-10">
+        <Suspense fallback={<ScreenLoading />}>
+          <SignIn />
+        </Suspense>
       </div>
     </div>
   );
@@ -151,7 +160,9 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
         )}
         <main className="flex min-h-0 flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:pb-0">
           <div key={tab} className="page-in flex min-h-0 flex-1 flex-col">
-            <Page goTo={setTab} />
+            <Suspense fallback={<ScreenLoading />}>
+              <Page goTo={setTab} />
+            </Suspense>
           </div>
         </main>
       </div>
@@ -191,5 +202,15 @@ function RailButton({ active, onClick, Icon, label }: { active: boolean; onClick
       </span>
       {label}
     </button>
+  );
+}
+
+/** While a screen's code arrives: the snowy backdrop stays, with a quiet note. */
+function ScreenLoading() {
+  const t = useT();
+  return (
+    <p className="m-auto animate-pulse text-sm text-muted" aria-live="polite">
+      {t('Loading…', 'लोड हो रहा है…')}
+    </p>
   );
 }

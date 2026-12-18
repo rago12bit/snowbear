@@ -108,6 +108,8 @@ const schema = a
         /** AirForecast from shared/forecast.ts */
         forecast: a.json(),
         latestAt: a.datetime(),
+        /** AirAlertMemory from shared/airAlert.ts: the window last announced, so alerts don't repeat. */
+        alertMemory: a.json(),
         owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),

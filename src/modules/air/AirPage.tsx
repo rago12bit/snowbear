@@ -1,3 +1,4 @@
+import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
@@ -221,6 +222,9 @@ export function AirPage(_: PageProps) {
           />
         ))}
       </div>
+      {!localMode && ranked.length > 0 && (
+        <AlertSwitch about={t('A notification when cleaner air opens up at your grounds, or a window falls through. No alerts at night.', 'ग्राउंड पर हवा साफ़ होने पर नोटिफ़िकेशन। रात में कोई अलर्ट नहीं।')} />
+      )}
 
       <div className="mt-5">
         {adding ? (
