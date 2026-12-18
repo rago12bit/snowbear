@@ -25,6 +25,17 @@ export const pm25Forecast = (lat: number, lon: number) =>
     'pm2_5',
   );
 
+/** The CAMS model's PM2.5 right now at each point, in one request. */
+export async function pm25Now(points: { lat: number; lon: number }[]): Promise<(number | null)[]> {
+  if (points.length === 0) return [];
+  const lat = points.map((p) => p.lat.toFixed(3)).join(',');
+  const lon = points.map((p) => p.lon.toFixed(3)).join(',');
+  const res = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=pm2_5`, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status} for current pm2_5`);
+  const body = (await res.json()) as { current?: { pm2_5?: number | null } } | { current?: { pm2_5?: number | null } }[];
+  return (Array.isArray(body) ? body : [body]).map((b) => (typeof b.current?.pm2_5 === 'number' ? b.current.pm2_5 : null));
+}
+
 /** Hourly visibility (metres), today and tomorrow. */
 export const visibilityForecast = (lat: number, lon: number) =>
   hourly(

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { aqiFromPm25, categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
-import { biasFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
+import { seriesFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Mover, type Pin } from '../../lib/MapView';
@@ -73,7 +73,7 @@ export function AirPage(_: PageProps) {
     for (const r of ranked) {
       const series = rawSpan[r.ground.id];
       if (!series) continue;
-      const k = r.assessment.pm25 === null ? 1 : biasFactor(r.assessment.pm25, valueAtSmooth(series, now));
+      const k = seriesFactor(r.assessment, r.forecast, series, now);
       out[r.ground.id] = series.map((h) => ({ at: h.at, value: h.value * k }));
     }
     return out;
@@ -248,7 +248,7 @@ export function AirPage(_: PageProps) {
           Open-Meteo.com
         </a>{' '}
         {t(
-          "(CAMS model, CC BY 4.0), corrected to nearby OpenAQ stations when they are close and fresh. Bands follow India's National AQI for PM2.5.",
+          "(CAMS model, CC BY 4.0), corrected by kriging nearby OpenAQ stations (EPA NowCast) and a Kalman-filtered bias. Bands follow India's National AQI for PM2.5.",
           '(CAMS मॉडल, CC BY 4.0), पास के OpenAQ स्टेशन नज़दीक और ताज़ा हों तो उनसे सुधारा गया। स्तर भारत के राष्ट्रीय AQI (PM2.5) के अनुसार।',
         )}
       </p>
@@ -257,6 +257,11 @@ export function AirPage(_: PageProps) {
 }
 
 function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
+  if (a.method === 'stations+model')
+    return t(
+      `Model corrected by ${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm!.toFixed(1)} km`,
+      `${a.stationsUsed} स्टेशन से सुधारा मॉडल, सबसे पास ${a.nearestKm!.toFixed(1)} किमी`,
+    );
   if (a.stationsUsed > 0 && a.nearestKm !== null) {
     return t(
       `${a.stationsUsed} station${a.stationsUsed > 1 ? 's' : ''}, nearest ${a.nearestKm.toFixed(1)} km, ${a.freshestAgeMin} min old`,
@@ -265,6 +270,81 @@ function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
   }
   if (a.pm25 !== null && f) return t('Forecast model estimate; no station close enough', 'पूर्वानुमान मॉडल का अनुमान; कोई स्टेशन पास नहीं');
   return t(a.note, a.pm25 === null ? 'पहली रीडिंग का इंतज़ार है।' : 'पास का कोई ताज़ा स्टेशन नहीं।');
+}
+
+const pctText = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%' : `${Math.round(c * 100)}%`);
+
+/** How a ground's estimate was made: the model, each station and its pull, and the range. */
+function AirWorkings({ a }: { a: GroundAssessment }) {
+  const t = useT();
+  if (!a.factors?.length || a.pm25 === null) return null;
+  const model = a.factors.find((f) => f.kind === 'model');
+  const stations = a.factors.filter((f) => f.kind === 'station').sort((x, y) => (y.weight ?? 0) - (x.weight ?? 0));
+  const correction = model && a.pm25 ? a.pm25 / model.pm25 : null;
+  return (
+    <details className="group mt-3 rounded-xl bg-paper/70 px-3 py-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+        {t('How this is worked out', 'यह कैसे निकाला')}
+        <ChevronDown size={15} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {model && (
+          <li className="flex items-baseline justify-between gap-3">
+            <span className="text-muted">{t('CAMS forecast model, for this spot', 'CAMS पूर्वानुमान मॉडल, इस जगह के लिए')}</span>
+            <span className="shrink-0 font-semibold tabular-nums">{model.pm25}</span>
+          </li>
+        )}
+        {stations.map((f) => (
+          <li key={f.name} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-muted">
+              {f.name}, {f.km} km, {f.ageMin} min old{f.nowcast ? t(', 12-hour NowCast', ', 12 घंटे का NowCast') : ''}
+              {f.vsModel != null && (
+                <span className={f.vsModel >= 1 ? 'text-stop' : 'text-go'}>
+                  {' '}
+                  {t(
+                    `(${f.vsModel >= 1 ? `${Math.round((f.vsModel - 1) * 100)}% above` : `${Math.round((1 - f.vsModel) * 100)}% below`} the model)`,
+                    `(मॉडल से ${Math.round(Math.abs(f.vsModel - 1) * 100)}% ${f.vsModel >= 1 ? 'ज़्यादा' : 'कम'})`,
+                  )}
+                </span>
+              )}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              <b>{f.pm25}</b>
+              <span className="ml-1.5 text-xs text-muted">{t(`pull ${Math.round((f.weight ?? 0) * 100)}%`, `असर ${Math.round((f.weight ?? 0) * 100)}%`)}</span>
+            </span>
+          </li>
+        ))}
+        {correction && stations.length > 0 && (
+          <li className="flex items-baseline justify-between gap-3">
+            <span className="text-muted">{t('So the model is corrected here by', 'इसलिए यहाँ मॉडल में सुधार')}</span>
+            <span className="shrink-0 font-semibold tabular-nums">×{correction.toFixed(2)}</span>
+          </li>
+        )}
+        {model?.vsModel != null && stations.length === 0 && (
+          <li className="flex items-baseline justify-between gap-3">
+            <span className="text-muted">{t('Correction learned from earlier station readings', 'पिछली स्टेशन रीडिंग से सीखा सुधार')}</span>
+            <span className="shrink-0 font-semibold tabular-nums">×{model.vsModel.toFixed(2)}</span>
+          </li>
+        )}
+      </ul>
+      <p className="mt-2 border-t border-line pt-2 text-sm">
+        <b>
+          {t(
+            `PM2.5 most likely ${a.pm25}; 8 times in 10 between ${a.low} and ${a.high}.`,
+            `PM2.5 सबसे संभावित ${a.pm25}; 10 में 8 बार ${a.low} से ${a.high} के बीच।`,
+          )}
+        </b>{' '}
+        {a.chanceClean != null &&
+          t(`${pctText(a.chanceClean)} chance it's Satisfactory or better.`, `संतोषजनक या बेहतर होने की ${pctText(a.chanceClean)} संभावना।`)}
+      </p>
+      <p className="mt-1.5 text-xs text-muted">
+        {t(
+          "Stations use EPA's NowCast; the model's error is spread from the stations by kriging, and a Kalman filter carries what it learns into the forecast.",
+          'स्टेशन EPA के NowCast से; मॉडल की गलती क्रिगिंग से फैलाई जाती है, और Kalman फ़िल्टर इसे पूर्वानुमान में ले जाता है।',
+        )}
+      </p>
+    </details>
+  );
 }
 
 function GroundCard({
@@ -307,6 +387,11 @@ function GroundCard({
               <p className="mt-0.5 text-xs font-medium" style={{ color: cat === 'unknown' ? undefined : color }}>
                 {cat === 'unknown' ? t('no reading', 'रीडिंग नहीं') : t(cat, BAND_HI[cat])}
               </p>
+              {isNow && a.low != null && a.high != null && (
+                <p className="mt-0.5 text-xs whitespace-nowrap text-muted tabular-nums">
+                  {t(`likely ${aqiFromPm25(a.low)} to ${aqiFromPm25(a.high)}`, `संभवतः ${aqiFromPm25(a.low)} से ${aqiFromPm25(a.high)}`)}
+                </p>
+              )}
             </div>
           </div>
           {series ? <AirChart series={series} now={now} at={at} onAt={onAt} /> : f && f.next24.length > 0 && <ForecastStrip forecast={f} />}
@@ -320,11 +405,15 @@ function GroundCard({
                   className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-xs transition-colors hover:bg-frost"
                 >
                   <span className="h-2 w-2 rounded-full" style={{ background: BAND_COLOR[categorise(w.pm25)] }} />
-                  {windowLabel(w.start, w.end, t)}, {t(`AQI about ${aqiFromPm25(w.pm25)}`, `AQI लगभग ${aqiFromPm25(w.pm25)}`)}
+                  <span>
+                    {windowLabel(w.start, w.end, t)}, {t(`AQI about ${aqiFromPm25(w.pm25)}`, `AQI लगभग ${aqiFromPm25(w.pm25)}`)}
+                    {w.chanceClean != null && <span className="text-muted">{t(`, ${pctText(w.chanceClean)} chance clean`, `, ${pctText(w.chanceClean)} साफ़`)}</span>}
+                  </span>
                 </button>
               ))}
             </div>
           )}
+          {isNow && <AirWorkings a={a} />}
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-xs text-muted">
               {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
