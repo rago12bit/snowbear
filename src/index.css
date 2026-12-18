@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+@theme {
+  --color-paper: #f6f4ef;
+  --color-ink: #1f2a37;
+  --color-muted: #6b7280;
+  --color-line: #e3dfd6;
+  --color-frost: #dbe7f0;
+  --color-fog: #8a9bb0;
+  --color-ember: #c2562f;
+  --color-pine: #2f6b4f;
+  --color-saffron: #d99a1e;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+.leaflet-container {
+  border-radius: 0.75rem;
+  font: inherit;
+}
