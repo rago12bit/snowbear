@@ -7,7 +7,7 @@ import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
 import { toInput, tripFog } from '../fog/tripInput';
 import { FOG_COLOR, tripVerdict } from '../fog/FogPage';
-import { BAND_COLOR, airVerdict, istClock } from '../air/bands';
+import { BAND_COLOR, airVerdict, bandTone, istClock } from '../air/bands';
 import { client, localMode, parseJson, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { Headline, MapSheet } from '../../lib/layout';
@@ -321,6 +321,17 @@ export function TodayPage({ goTo }: PageProps) {
   }
 
   const unread = alerts.filter((a) => !a.read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const alertTone = (a: Model<'Alert'>): Tone =>
+    a.source === 'fog'
+      ? ((trips.find((tr) => tr.id === a.refId)?.lastLevel as Tone | undefined) ?? 'missed')
+      : a.source === 'air'
+        ? (() => {
+            const pm = parseJson<GroundAssessment>(grounds.find((g) => g.id === a.refId)?.latest)?.pm25;
+            return pm == null ? 'tight' : bandTone(categorise(pm));
+          })()
+        : a.source === 'kitchen'
+          ? 'safe'
+          : 'tight';
 
   const later = hq !== 0 || focus === 'air' ? ahead(hq) : null;
   const headline: { tone?: 'go' | 'stop' | 'sodium'; text: ReactNode } = later
@@ -477,7 +488,7 @@ export function TodayPage({ goTo }: PageProps) {
             {unread.map((a) => (
               <li key={a.id} className="flex items-start gap-3 rounded-2xl border border-line bg-card p-4">
                 <span className="mt-1.5">
-                  <Signal tone="missed" size={9} />
+                  <Signal tone={alertTone(a)} size={9} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.title}</p>
