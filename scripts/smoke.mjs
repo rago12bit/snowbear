@@ -134,7 +134,7 @@ const checks = [
   ['Air: tap the map for a reading', async () => {
     await mouse(520, 320);
     await sleep(800);
-    return run(`expect(/Forecast model here: AQI \\d+/.test(text()), 'no reading'); return 'ok';`);
+    return run(`expect(/Forecast here: AQI \\d+/.test(text()), 'no reading'); return 'ok';`);
   }],
   ['Blankets: give flow, three steps to a thank-you', () => run(`
     await tab('Blankets');
