@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.amplify/
+amplify_outputs*
+amplifyconfiguration*
+.env*
+.DS_Store
+*.log
+.claude/
