@@ -7,6 +7,7 @@ import { assessGround, cleanestHours, haversineKm, type Reading } from '../../sh
 import { flagVagueness, type StructuredRecipe } from '../../shared/recipe';
 import { structureFromText } from '../../shared/recipe-rules';
 import { buildAirForecast, type FogPoint } from '../../shared/forecast';
+import { sampleAir, sampleVisibility } from './sampleDay';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
 type Filter = Record<string, { eq?: unknown; ne?: unknown }>;
@@ -81,10 +82,10 @@ function model(name: string) {
 
 function checkTrips() {
   for (const trip of table('Trip').filter((t) => t.active !== false)) {
-    // Sample visibility: thick fog at the interchange on the first trip, clear elsewhere.
+    // Sample visibility, from the same script the map's fog layer uses.
     const fog: FogPoint[] = [
-      { place: trip.first.from, at: trip.first.scheduledDep, visibilityM: 2400 },
-      { place: trip.first.to, at: trip.first.scheduledArr, visibilityM: trip.label === 'Home for the holidays' ? 150 : 6000 },
+      { place: trip.first.from, at: trip.first.scheduledDep, visibilityM: sampleVisibility(trip.first.from, Date.parse(trip.first.scheduledDep)) },
+      { place: trip.first.to, at: trip.first.scheduledArr, visibilityM: sampleVisibility(trip.first.to, Date.parse(trip.first.scheduledArr)) },
     ];
     const r = assessConnection({
       first: trip.first,
@@ -115,14 +116,15 @@ function checkTrips() {
   return true;
 }
 
-// Fake stations around Delhi with plausible winter PM2.5, some stale.
+// Stations around Delhi, reading the sample day's smog with their own quirks
+// (Anand Vihar runs hot), one of them stale.
 const STATIONS = [
-  { id: 's1', name: 'Anand Vihar', lat: 28.6469, lon: 77.3164, pm25: 312, ageMin: 20 },
-  { id: 's2', name: 'ITO', lat: 28.6286, lon: 77.2411, pm25: 241, ageMin: 35 },
-  { id: 's3', name: 'Lodhi Road', lat: 28.5918, lon: 77.2273, pm25: 168, ageMin: 15 },
-  { id: 's4', name: 'Dwarka Sec 8', lat: 28.5710, lon: 77.0719, pm25: 205, ageMin: 240 },
-  { id: 's5', name: 'North Campus', lat: 28.6573, lon: 77.1586, pm25: 189, ageMin: 50 },
-  { id: 's6', name: 'Okhla Ph 2', lat: 28.5308, lon: 77.2713, pm25: 226, ageMin: 400 },
+  { id: 's1', name: 'Anand Vihar', lat: 28.6469, lon: 77.3164, k: 1.25, ageMin: 20 },
+  { id: 's2', name: 'ITO', lat: 28.6286, lon: 77.2411, k: 1.08, ageMin: 35 },
+  { id: 's3', name: 'Lodhi Road', lat: 28.5918, lon: 77.2273, k: 0.96, ageMin: 15 },
+  { id: 's4', name: 'Dwarka Sec 8', lat: 28.5710, lon: 77.0719, k: 1.02, ageMin: 70 },
+  { id: 's5', name: 'North Campus', lat: 28.6573, lon: 77.1586, k: 1.04, ageMin: 50 },
+  { id: 's6', name: 'Okhla Ph 2', lat: 28.5308, lon: 77.2713, k: 1.12, ageMin: 400 },
 ];
 
 function refreshAir() {
@@ -130,25 +132,19 @@ function refreshAir() {
     const readings: Reading[] = STATIONS.map((s) => ({
       stationId: s.id,
       stationName: s.name,
-      pm25: s.pm25,
+      pm25: Math.round(sampleAir(s.lat, s.lon, Date.now() - s.ageMin * 60_000) * s.k),
       distanceKm: haversineKm({ lat: g.lat, lon: g.lon }, s),
       measuredAt: at(-s.ageMin),
     })).filter((r) => r.distanceKm < 25);
-    // Three days of hourly history with a typical afternoon dip.
+    // Three days of hourly history and two of forecast, from the sample day's smog.
     const history = Array.from({ length: 72 }, (_, i) => {
-      const when = new Date(Date.now() - i * 3_600_000);
-      const istHour = (when.getUTCHours() + 5.5) % 24;
-      const dip = istHour >= 13 && istHour <= 17 ? 0.55 : istHour < 9 ? 1.25 : 1;
-      return { at: when.toISOString(), pm25: Math.round(200 * dip) };
+      const when = Date.now() - i * 3_600_000;
+      return { at: new Date(when).toISOString(), pm25: Math.round(sampleAir(g.lat, g.lon, when)) };
     });
-    // Sample forecast: smoggy mornings and nights, a clearer afternoon.
+    const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const series = Array.from({ length: 48 }, (_, i) => {
-      const when = new Date(Date.now() - 2 * 3_600_000 + i * 3_600_000);
-      when.setUTCMinutes(30, 0, 0);
-      const ist = (when.getUTCHours() + 5.5) % 24;
-      // Winter smog: worst before dawn, clearest mid-afternoon when the air mixes.
-      const shape = 1 + 0.55 * Math.cos(((ist - 4) / 24) * 2 * Math.PI);
-      return { at: when.toISOString(), value: Math.round(120 * shape + (g.lon - 77) * 40) };
+      const when = base + (i - 2) * 3_600_000 + 30 * 60_000;
+      return { at: new Date(when).toISOString(), value: Math.round(sampleAir(g.lat, g.lon, when)) };
     });
     const assessment = assessGround(readings);
     patch('Ground', {

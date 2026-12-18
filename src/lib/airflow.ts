@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { valueAtSmooth, type HourValue } from '../../shared/forecast';
 import { pm25Span, windGrid, type WindSeries } from '../../shared/meteo';
 import { localMode } from './amplify';
+import { sampleAir } from './sampleDay';
 
 type Spot = { id: string; lat: number; lon: number };
 
@@ -11,8 +12,6 @@ export type WindField = (ms: number) => WindAt;
 
 const istHour = (ms: number) => (((ms / 3_600_000 + 5.5) % 24) + 24) % 24;
 
-/** The sample day's smog: worst before dawn, clearest mid-afternoon. Matches the sample forecast. */
-export const sampleAir = (lon: number, ms: number) => 120 * (1 + 0.55 * Math.cos(((istHour(ms) - 4) / 24) * 2 * Math.PI)) + (lon - 77) * 40;
 
 /**
  * The sample day's wind: a north-westerly off Punjab and Haryana, near calm
@@ -45,7 +44,7 @@ export function useAirSpan(spots: Spot[], enabled: boolean): Record<string, Hour
         const base = Math.floor(Date.now() / 3_600_000) * 3_600_000;
         const series = Array.from({ length: 97 }, (_, i) => {
           const at = base + (i - 48) * 3_600_000;
-          return { at: new Date(at).toISOString(), value: Math.round(sampleAir(s.lon, at)) };
+          return { at: new Date(at).toISOString(), value: Math.round(sampleAir(s.lat, s.lon, at)) };
         });
         setOut((o) => ({ ...o, [s.id]: series }));
         continue;
