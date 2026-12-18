@@ -15,7 +15,8 @@ import { MapView, type Line, type Pin } from '../../lib/MapView';
 import { HOURS, TimeSlider, slotLabel } from '../../lib/TimeSlider';
 import { useVisibility } from '../../lib/visibility';
 import type { PageProps, TabId } from '../../lib/nav';
-import { Chip, SIGNAL, Signal, ago, cx, type Tone } from '../../lib/ui';
+import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
+import { FOG_HI, agoT, useLang } from '../../lib/i18n';
 
 type Trip = Model<'Trip'>;
 type Ground = Model<'Ground'>;
@@ -63,6 +64,8 @@ function useWinter() {
 
 export function TodayPage({ goTo }: PageProps) {
   const { alerts, trips, grounds, recipes, relief } = useWinter();
+  const { lang, t } = useLang();
+  const slot = (h: number) => slotLabel(start, h, lang);
   const [layers, setLayers] = useState<Record<Layer, boolean>>({ trains: true, air: true, blankets: true });
   const [hour, setHour] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -71,7 +74,7 @@ export function TodayPage({ goTo }: PageProps) {
 
   // Trains
   const journeys = trips
-    .filter((t) => t.active !== false)
+    .filter((x) => x.active !== false)
     .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
   const places = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]));
@@ -93,7 +96,8 @@ export function TodayPage({ goTo }: PageProps) {
       .filter((x): x is { g: Ground; assessment: GroundAssessment; forecast: AirForecast | null } => !!x.assessment),
   );
   const bestAir = ranked[0];
-  const air = bestAir ? airVerdict(bestAir.assessment, bestAir.forecast) : null;
+  const air = bestAir ? airVerdict(bestAir.assessment, bestAir.forecast, t) : null;
+  const airEn = bestAir ? airVerdict(bestAir.assessment, bestAir.forecast) : null;
 
   // Blankets
   const plainBundles = relief.bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId }));
@@ -128,7 +132,7 @@ export function TodayPage({ goTo }: PageProps) {
               id,
               lat: at.lat,
               lon: at.lon,
-              label: change ? `Change at ${name}` : name,
+              label: change ? t(`Change at ${name}`, `${name} पर ट्रेन बदलें`) : name,
               color: change ? SIGNAL[live.level] : dense(name) ? SIGNAL.missed : '#5b6b7d',
               radius: change ? 8 : 6,
               glow: change && live.level !== 'safe',
@@ -138,7 +142,9 @@ export function TodayPage({ goTo }: PageProps) {
               id,
               lat: at.lat,
               lon: at.lon,
-              label: `${name} at ${slotLabel(start, hour)}: ${vis === undefined ? 'no forecast' : `${Math.round(vis)} m visibility`}`,
+              label: `${name}, ${slot(hour)}: ${
+                vis === undefined ? t('no forecast', 'पूर्वानुमान नहीं') : t(`${Math.round(vis)} m visibility`, `दृश्यता ${Math.round(vis)} मी`)
+              }`,
               color: level ? FOG_COLOR[level] : '#5b6b7d',
               radius: change ? 8 : 6,
               glow: thick,
@@ -157,7 +163,7 @@ export function TodayPage({ goTo }: PageProps) {
           id: g.id,
           lat: g.lat,
           lon: g.lon,
-          label: `${g.name}${hour ? ` at ${slotLabel(start, hour)}` : ''}: PM2.5 ${pm ?? 'no forecast'}`,
+          label: `${g.name}${hour ? `, ${slot(hour)}` : ''}: PM2.5 ${pm ?? t('no forecast', 'पूर्वानुमान नहीं')}`,
           color: pm === null ? BAND_COLOR.unknown : BAND_COLOR[categorise(pm)],
           radius: hour === 0 && i === 0 ? 9 : 7,
           glow: hour === 0 && i === 0,
@@ -172,7 +178,7 @@ export function TodayPage({ goTo }: PageProps) {
     }
     return { pins, lines };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, hour, visibility, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size]);
+  }, [layers, hour, lang, visibility, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size]);
 
   // What a given hour looks like, in a line.
   const ahead = (h: number): { tone?: 'go' | 'stop' | 'sodium'; text: string } | null => {
@@ -188,16 +194,16 @@ export function TodayPage({ goTo }: PageProps) {
     let tone: 'go' | 'stop' | 'sodium' | undefined;
     if (worst) {
       const level = fogLevel(worst.vis);
-      if (level === 'none') parts.push('clear along the route');
-      else parts.push(`${level} fog at ${worst.name}, ${Math.round(worst.vis)} m`);
+      if (level === 'none') parts.push(t('clear along the route', 'रास्ते भर साफ़'));
+      else parts.push(t(`${level} fog at ${worst.name}, ${Math.round(worst.vis)} m`, `${worst.name} पर ${FOG_HI[level]} कोहरा, ${Math.round(worst.vis)} मी`));
       tone = level === 'dense' || level === 'very dense' ? 'stop' : level === 'moderate' ? 'sodium' : 'go';
     }
     if (air) {
       const cat = categorise(air.pm);
-      parts.push(`cleanest air at ${air.g.name}, about ${Math.round(air.pm)}`);
+      parts.push(t(`cleanest air at ${air.g.name}, about ${Math.round(air.pm)}`, `सबसे साफ़ हवा ${air.g.name} पर, लगभग ${Math.round(air.pm)}`));
       if (!tone || tone === 'go') tone = cat === 'Good' || cat === 'Satisfactory' ? 'go' : cat === 'Moderate' || cat === 'Poor' ? 'sodium' : 'stop';
     }
-    return parts.length ? { tone, text: `${slotLabel(start, h)}: ${parts.join('; ')}` } : null;
+    return parts.length ? { tone, text: `${slot(h)}: ${parts.join('; ')}` } : null;
   };
 
   // Flag the hours that matter on the slider track.
@@ -207,12 +213,12 @@ export function TodayPage({ goTo }: PageProps) {
       const v = visAt(p.name, h);
       return v !== undefined && v < 200;
     });
-    if (thick) marks.push({ at: h, color: SIGNAL.missed, label: `${slotLabel(start, h)}: thick fog on the route` });
+    if (thick) marks.push({ at: h, color: SIGNAL.missed, label: `${slot(h)}: ${t('thick fog on the route', 'रास्ते पर घना कोहरा')}` });
   }
   const bestHour = ranked[0]?.forecast?.next24
     .map((v, i) => ({ i, v: v.value }))
     .sort((a, b) => a.v - b.v)[0];
-  if (bestHour) marks.push({ at: bestHour.i, color: SIGNAL.safe, label: `${slotLabel(start, bestHour.i)}: cleanest air` });
+  if (bestHour) marks.push({ at: bestHour.i, color: SIGNAL.safe, label: `${slot(bestHour.i)}: ${t('cleanest air', 'सबसे साफ़ हवा')}` });
 
   const unread = alerts.filter((a) => !a.read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
@@ -220,10 +226,10 @@ export function TodayPage({ goTo }: PageProps) {
   const headline: { tone?: 'go' | 'stop' | 'sodium'; text: ReactNode } = later
     ? later
     : topTrip && topTrip.live.level !== 'safe'
-    ? { tone: topTrip.live.level === 'missed' ? 'stop' : 'sodium', text: tripVerdict(topTrip.trip, topTrip.live).title + `, ${topTrip.trip.first.to}` }
+    ? { tone: topTrip.live.level === 'missed' ? 'stop' : 'sodium', text: tripVerdict(topTrip.trip, topTrip.live, t).title + `, ${topTrip.trip.first.to}` }
     : air && bestAir
-      ? { tone: air.tone === 'safe' ? 'go' : air.tone === 'missed' ? 'stop' : 'sodium', text: `${air.title} at ${bestAir.g.name}` }
-      : { text: 'Your winter, on one map.' };
+      ? { tone: air.tone === 'safe' ? 'go' : air.tone === 'missed' ? 'stop' : 'sodium', text: `${air.title}, ${bestAir.g.name}` }
+      : { text: t('Your winter, on one map.', 'आपकी सर्दी, एक मैप पर।') };
 
   return (
     <MapSheet
@@ -240,9 +246,9 @@ export function TodayPage({ goTo }: PageProps) {
           <div className="pointer-events-auto flex gap-1.5 overflow-x-auto pb-1">
             {(
               [
-                ['trains', 'Trains', TrainFront],
-                ['air', 'Air', Wind],
-                ['blankets', 'Blankets', HandHeart],
+                ['trains', t('Trains', 'ट्रेन'), TrainFront],
+                ['air', t('Air', 'हवा'), Wind],
+                ['blankets', t('Blankets', 'कंबल'), HandHeart],
               ] as const
             ).map(([k, label, Icon]) => (
               <Chip key={k} active={layers[k]} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}>
@@ -254,10 +260,10 @@ export function TodayPage({ goTo }: PageProps) {
       }
     >
       <div className="flex items-center justify-between gap-3">
-        <h1 className="board text-3xl">Today</h1>
+        <h1 className="board text-3xl">{t('Today', 'आज')}</h1>
         <Listen
           trip={topTrip}
-          air={air && bestAir ? { ...air, ground: bestAir.g.name } : null}
+          air={airEn && bestAir ? { ...airEn, ground: bestAir.g.name } : null}
           short={shortShelters.size}
           waiting={waiting}
         />
@@ -269,39 +275,51 @@ export function TodayPage({ goTo }: PageProps) {
           tab="fog"
           goTo={goTo}
           tone={topTrip?.live.level ?? 'neutral'}
-          title={topTrip ? tripVerdict(topTrip.trip, topTrip.live).title : 'No journeys yet'}
-          sub={topTrip ? tripVerdict(topTrip.trip, topTrip.live).sub : 'Add the two trains you are taking'}
+          title={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).title : t('No journeys yet', 'अभी कोई यात्रा नहीं')}
+          sub={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).sub : t('Add the two trains you are taking', 'अपनी दोनों ट्रेनें जोड़ें')}
         />
         <Row
           Icon={Wind}
           tab="air"
           goTo={goTo}
           tone={air?.tone ?? 'neutral'}
-          title={air?.title ?? 'No grounds yet'}
-          sub={air && bestAir ? `${bestAir.g.name}. ${air.sub}` : 'Add the places you play'}
+          title={air?.title ?? t('No grounds yet', 'अभी कोई ग्राउंड नहीं')}
+          sub={air && bestAir ? `${bestAir.g.name}. ${air.sub}` : t('Add the places you play', 'जहाँ खेलते हैं वो जगह जोड़ें')}
         />
         <Row
           Icon={HandHeart}
           tab="relief"
           goTo={goTo}
           tone={relief.needs.length === 0 ? 'neutral' : shortShelters.size ? 'tight' : 'safe'}
-          title={relief.needs.length === 0 ? 'No requests yet' : shortShelters.size ? `${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short` : 'Every shelter covered'}
-          sub={`${waiting} items waiting at collection points`}
+          title={
+            relief.needs.length === 0
+              ? t('No requests yet', 'अभी कोई माँग नहीं')
+              : shortShelters.size
+                ? t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short`, `${shortShelters.size} रैन बसेरों में अभी कमी`)
+                : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम')
+          }
+          sub={t(`${waiting} items waiting at collection points`, `संग्रह केंद्रों पर ${waiting} चीज़ें रखी हैं`)}
         />
         <Row
           Icon={CookingPot}
           tab="kitchen"
           goTo={goTo}
           tone="neutral"
-          title={latestRecipe ? (parseJson<{ title?: string }>(latestRecipe.recipe)?.title ?? latestRecipe.title) : 'No recipes yet'}
-          sub={cooking ? `${cooking} more being written up` : latestRecipe ? `Ready${latestRecipe.cook ? `, as ${latestRecipe.cook} makes it` : ''}` : 'Record someone cooking'}
+          title={latestRecipe ? (parseJson<{ title?: string }>(latestRecipe.recipe)?.title ?? latestRecipe.title) : t('No recipes yet', 'अभी कोई रेसिपी नहीं')}
+          sub={
+            cooking
+              ? t(`${cooking} more being written up`, `${cooking} और लिखी जा रही हैं`)
+              : latestRecipe
+                ? t(`Ready${latestRecipe.cook ? `, as ${latestRecipe.cook} makes it` : ''}`, `तैयार${latestRecipe.cook ? `, ${latestRecipe.cook} के तरीक़े से` : ''}`)
+                : t('Record someone cooking', 'किसी को खाना बनाते रिकॉर्ड करें')
+          }
         />
       </div>
 
       <section className="mt-7">
-        <h2 className="mb-3 text-[17px] font-semibold">Alerts</h2>
+        <h2 className="mb-3 text-[17px] font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
         {unread.length === 0 ? (
-          <p className="text-sm text-muted">Nothing needs you right now.</p>
+          <p className="text-sm text-muted">{t('Nothing needs you right now.', 'अभी आपके लिए कुछ ज़रूरी नहीं।')}</p>
         ) : (
           <ul className="space-y-2">
             {unread.map((a) => (
@@ -312,9 +330,9 @@ export function TodayPage({ goTo }: PageProps) {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{a.title}</p>
                   <p className="text-sm">{a.body}</p>
-                  <p className="mt-1 text-xs text-muted">{ago(a.createdAt)}</p>
+                  <p className="mt-1 text-xs text-muted">{agoT(t, a.createdAt)}</p>
                 </div>
-                <button className="rounded-lg p-1 text-muted hover:text-ink" aria-label="Dismiss" onClick={() => client.models.Alert.update({ id: a.id, read: true })}>
+                <button className="rounded-lg p-1 text-muted hover:text-ink"  aria-label={t('Dismiss', 'हटाएँ')} onClick={() => client.models.Alert.update({ id: a.id, read: true })}>
                   <X size={16} />
                 </button>
               </li>
@@ -354,6 +372,7 @@ function Listen({
   short: number;
   waiting: number;
 }) {
+  const { lang: ui, t } = useLang();
   const [speaking, setSpeaking] = useState<string | null>(null);
   if (!('speechSynthesis' in window)) return null;
 
@@ -371,14 +390,14 @@ function Listen({
   const hindi = () => {
     const parts: string[] = [];
     if (trip) {
-      const { trip: t, live } = trip;
+      const { trip: x, live } = trip;
       if (live.level === 'missed') {
-        parts.push(`${t.first.trainNo} ट्रेन ${t.first.delayMin ?? 0} मिनट लेट है, ${t.second.trainNo} छूट सकती है।`);
+        parts.push(`${x.first.trainNo} ट्रेन ${x.first.delayMin ?? 0} मिनट लेट है, ${x.second.trainNo} छूट सकती है।`);
         if (live.nextOption) parts.push(`दूसरा विकल्प ${live.nextOption.trainNo} है, ${istClock(live.nextOption.scheduledDep)} पर।`);
       } else if (live.level === 'tight') {
-        parts.push(`${t.first.to} पर ट्रेन बदलने का समय कम है।`);
+        parts.push(`${x.first.to} पर ट्रेन बदलने का समय कम है।`);
       } else {
-        parts.push(`${t.second.trainNo} पकड़ने के लिए काफ़ी समय है।`);
+        parts.push(`${x.second.trainNo} पकड़ने के लिए काफ़ी समय है।`);
       }
     }
     if (air) {
@@ -390,11 +409,12 @@ function Listen({
             : 'आज बाहर प्रैक्टिस न करें, हवा बहुत ख़राब है।',
       );
     }
-    if (short) parts.push(`${short} शेल्टर में अभी भी गरम कपड़े कम हैं।`);
+    if (short) parts.push(`${short} रैन बसेरों में अभी भी गरम कपड़े कम हैं, और ${waiting} चीज़ें पिकअप का इंतज़ार कर रही हैं।`);
     return parts.join(' ') || 'आज कोई ज़रूरी काम नहीं है।';
   };
 
-  const say = (lang: 'en-IN' | 'hi-IN') => {
+  const lang = ui === 'hi' ? 'hi-IN' : 'en-IN';
+  const say = () => {
     speechSynthesis.cancel();
     if (speaking === lang) return setSpeaking(null);
     const u = new SpeechSynthesisUtterance(lang === 'hi-IN' ? hindi() : english());
@@ -406,21 +426,16 @@ function Listen({
   };
 
   return (
-    <div className="flex items-center gap-1.5">
-      {(['en-IN', 'hi-IN'] as const).map((lang) => (
-        <button
-          key={lang}
-          onClick={() => say(lang)}
-          className={cx(
-            'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm',
-            speaking === lang ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
-          )}
-          aria-label={lang === 'hi-IN' ? 'हिंदी में सुनें' : 'Listen in English'}
-        >
-          {speaking === lang ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          {lang === 'hi-IN' ? 'हिंदी' : 'Listen'}
-        </button>
-      ))}
-    </div>
+    <button
+      onClick={say}
+      className={cx(
+        'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm',
+        speaking === lang ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
+      )}
+      aria-label={t('Hear the day read out', 'आज का हाल सुनें')}
+    >
+      {speaking === lang ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      {speaking === lang ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
+    </button>
   );
 }
