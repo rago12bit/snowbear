@@ -1,7 +1,8 @@
+import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { aqiFromPm25, categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
-import { seriesFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
+import { correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Mover, type Pin } from '../../lib/MapView';
@@ -42,16 +43,12 @@ export function AirPage(_: PageProps) {
     }, 60_000);
     return () => clearInterval(id);
   }, [now]);
-  const [grounds, setGrounds] = useState<Ground[]>([]);
+  const { items: grounds, status: loadStatus, retry } = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }));
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
 
-  useEffect(() => {
-    const sub = client.models.Ground.observeQuery().subscribe({ next: ({ items }) => setGrounds([...items]) });
-    return () => sub.unsubscribe();
-  }, []);
 
   const ranked: Ranked[] = useMemo(
     () =>
@@ -75,8 +72,7 @@ export function AirPage(_: PageProps) {
     for (const r of ranked) {
       const series = rawSpan[r.ground.id];
       if (!series) continue;
-      const k = seriesFactor(r.assessment, r.forecast, series, now);
-      out[r.ground.id] = series.map((h) => ({ at: h.at, value: h.value * k }));
+      out[r.ground.id] = correctedSeries(r.assessment, r.forecast, series, now);
     }
     return out;
   }, [rawSpan, ranked, now]);
@@ -115,7 +111,7 @@ export function AirPage(_: PageProps) {
             id: 'probe',
             lat: probe.lat,
             lon: probe.lon,
-            label: probePm === undefined ? '…' : `AQI ${aqiFromPm25(probePm)}`,
+            label: probe.series && probe.series.length === 0 ? '?' : probePm === undefined ? '…' : `AQI ${aqiFromPm25(probePm)}`,
             color: probePm === undefined ? '#8a9bb0' : BAND_COLOR[categorise(probePm)],
           },
         ]
@@ -150,11 +146,13 @@ export function AirPage(_: PageProps) {
           ) : probe ? (
             <span className="flex items-center gap-2">
               <span className="min-w-0">
-                {probePm === undefined
+                {probe.series && probe.series.length === 0
+                  ? t("Couldn't read the air here. Check your connection and tap again.", 'यहाँ की हवा नहीं पढ़ पाए। कनेक्शन देखकर फिर टैप करें।')
+                  : probePm === undefined
                   ? t('Reading the air here…', 'यहाँ की हवा पढ़ रहे हैं…')
                   : t(
-                      `Here, now: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}`,
-                      `यहाँ, अभी: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}`,
+                      `Forecast model here: AQI ${aqiFromPm25(probePm)}, ${categorise(probePm).toLowerCase()}. Save it to correct it with nearby stations.`,
+                      `यहाँ मॉडल का अनुमान: AQI ${aqiFromPm25(probePm)}, ${BAND_HI[categorise(probePm)]}। पास के स्टेशनों से सुधारने के लिए सेव करें।`,
                     )}
               </span>
               <button
@@ -206,7 +204,9 @@ export function AirPage(_: PageProps) {
       )}
 
       <div className="mt-6 space-y-3">
-        {ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
+        {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} />}
+        {loadStatus === 'loading' && ranked.length === 0 && <Loading what="grounds" />}
+        {loadStatus === 'ready' && ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
         {ranked.map((r, i) => (
           <GroundCard
             key={r.ground.id}
@@ -352,7 +352,7 @@ function AirWorkings({ a }: { a: GroundAssessment }) {
   );
 }
 
-const shortTime = (ms: number) => new Date(ms).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const shortTime = (ms: number) => new Date(ms).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/am|pm/, (x) => x.toUpperCase());
 
 function GroundCard({
   r,

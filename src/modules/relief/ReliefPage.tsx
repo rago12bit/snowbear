@@ -1,3 +1,4 @@
+import { Loading, OfflineNote, type LiveStatus } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
 import { haversineKm } from '../../../shared/air';
@@ -62,7 +63,7 @@ export function ReliefPage(_: PageProps) {
   const pointById = useMemo(() => new Map(points.map((p) => [p.id, p])), [points]);
 
   const plainBundles: PlainBundle[] = useMemo(
-    () => bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId })),
+    () => bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId, claimedFor: b.claimedFor })),
     [bundles],
   );
   const plainNeeds: PlainNeed[] = useMemo(
@@ -102,9 +103,9 @@ export function ReliefPage(_: PageProps) {
     await reload();
     return !errors;
   };
-  const claim = (id: string, needId?: string) => act(() => client.mutations.claimBundle({ bundleId: id, needId }));
+  const claim = (id: string, needId?: string, claimedFor?: number) => act(() => client.mutations.claimBundle({ bundleId: id, needId, claimedFor }));
   const release = (id: string, delivered = false) => act(() => client.mutations.releaseBundle({ bundleId: id, delivered }));
-  const retarget = (id: string, needId: string) => act(() => client.mutations.retargetBundle({ bundleId: id, needId }));
+  const retarget = (id: string, needId: string, claimedFor?: number) => act(() => client.mutations.retargetBundle({ bundleId: id, needId, claimedFor }));
 
   const go = (m: Mode) => {
     setMode(m);
@@ -222,6 +223,8 @@ export function ReliefPage(_: PageProps) {
     points,
     asksAt,
     openAsks,
+    status: data.status,
+    retry: data.reload,
     lows,
     routes,
     dist,
@@ -310,11 +313,13 @@ interface Ctx {
   points: Point[];
   asksAt: (id: string) => Ask[];
   openAsks: Ask[];
+  status: LiveStatus;
+  retry: () => Promise<void>;
   lows: Record<string, Cold>;
   routes: Record<string, Road>;
   dist: (p: { lat: number; lon: number }) => number;
   act: (fn: () => Promise<{ errors?: unknown }>) => Promise<boolean>;
-  claim: (id: string, needId?: string) => Promise<boolean>;
+  claim: (id: string, needId?: string, claimedFor?: number) => Promise<boolean>;
   release: (id: string, delivered?: boolean) => Promise<boolean>;
   isMine: (owner?: string | null) => boolean;
   setPosterFor: (p: Point) => void;
@@ -323,7 +328,7 @@ interface Ctx {
   plainNeeds: PlainNeed[];
   plainBundles: PlainBundle[];
   urgency: Map<string, { perItem: number; waitedH: number; rank: number }>;
-  retarget: (id: string, needId: string) => Promise<boolean>;
+  retarget: (id: string, needId: string, claimedFor?: number) => Promise<boolean>;
 }
 
 /** Where distances are measured from, with a button to use your location. */
@@ -407,7 +412,11 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
 
       <section className="mt-7">
         <h2 className="mb-3 text-lg font-semibold">Asking right now</h2>
-        {asks.length === 0 ? (
+        {ctx.status === 'offline' ? (
+          <OfflineNote what="requests and pickups" onRetry={() => void ctx.retry()} />
+        ) : ctx.status === 'loading' && asks.length === 0 ? (
+          <Loading what="requests" />
+        ) : asks.length === 0 ? (
           <Empty>No shelter has posted a request yet. If you run or volunteer at one, post what it's short of below.</Empty>
         ) : (
           <div className="space-y-2">
@@ -771,7 +780,7 @@ function DeliverFlow({
                     <Waited hours={ctx.urgency.get(s.needId)?.waitedH} />
                   </div>
                 </div>
-                <Button onClick={() => ctx.claim(s.bundleId, s.needId)}>I'll take it</Button>
+                <Button onClick={() => ctx.claim(s.bundleId, s.needId, s.useful)}>I'll take it</Button>
               </div>
             );
           })
@@ -819,7 +828,7 @@ function Reroute({ ctx, bundle, to }: { ctx: Ctx; bundle: Bundle; to?: AnyShelte
               disabled={!!busy}
               onClick={async () => {
                 setBusy(o.needId);
-                await ctx.retarget(bundle.id, o.needId);
+                await ctx.retarget(bundle.id, o.needId, Math.min(bundle.quantity, o.stillNeeded));
                 setBusy(null);
               }}
               className="flex w-full items-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-left transition-colors hover:border-ice disabled:opacity-60"
@@ -940,7 +949,7 @@ function AskFlow({ ctx, choice, setChoice, onDone }: { ctx: Ctx; choice: string 
 
   if (!shelter) {
     const q = query.trim().toLowerCase();
-    const list = (q ? ctx.shelters.filter((s) => `${s.name} ${s.official?.code ?? ''} ${s.official?.district ?? ''}`.toLowerCase().includes(q)) : ctx.nearest).slice(0, 8);
+    const list = (q ? ctx.nearest.filter((s) => `${s.name} ${s.official?.code ?? ''} ${s.official?.district ?? ''}`.toLowerCase().includes(q)) : ctx.nearest).slice(0, 8);
     return (
       <div>
         <Steps at={1} of={2} title="Which shelter?" onBack={onDone} />

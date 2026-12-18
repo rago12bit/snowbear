@@ -1,4 +1,4 @@
-import { categorise, type Category, type GroundAssessment } from '../../../shared/air';
+import { aqiFromPm25, categorise, type Category, type GroundAssessment } from '../../../shared/air';
 import type { AirForecast } from '../../../shared/forecast';
 import type { Tone } from '../../lib/ui';
 import { BAND_HI, type T } from '../../lib/i18n';
@@ -46,6 +46,8 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
     };
   }
   const band = (c: string) => t(c.toLowerCase(), BAND_HI[c]);
+  // Say AQI, as the cards, map and windows do.
+  const now = aqiFromPm25(a.pm25);
   const pct = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%' : `${Math.round(c * 100)}%`);
   // With a range, "good" means likely clean, not just a clean-looking middle.
   const good = a.chanceClean != null ? a.chanceClean >= 0.6 : a.category === 'Good' || a.category === 'Satisfactory';
@@ -55,8 +57,8 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
       title: t('Play now', 'अभी खेलें'),
       sub:
         a.chanceClean != null
-          ? t(`PM2.5 about ${a.pm25}, ${pct(a.chanceClean)} chance it's Satisfactory or better`, `PM2.5 लगभग ${a.pm25}, संतोषजनक या बेहतर होने की ${pct(a.chanceClean)} संभावना`)
-          : t(`PM2.5 about ${a.pm25}, ${band(a.category)}`, `PM2.5 लगभग ${a.pm25}, ${band(a.category)}`),
+          ? t(`AQI about ${now}, ${pct(a.chanceClean)} chance it's Satisfactory or better`, `AQI लगभग ${now}, संतोषजनक या बेहतर होने की ${pct(a.chanceClean)} संभावना`)
+          : t(`AQI about ${now}, ${band(a.category)}`, `AQI लगभग ${now}, ${band(a.category)}`),
     };
   if (w && w.pm25 < a.pm25 * 0.8) {
     const wCat = categorise(w.pm25);
@@ -70,8 +72,8 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
             `सबसे साफ़ समय (${windowLabel(w.start, w.end, t)}) में भी हवा ${band(wCat)} रहेगी`,
           )
         : t(
-            `Cleanest ${windowLabel(w.start, w.end, t)}, about ${w.pm25} against ${a.pm25} now${w.chanceClean != null ? `; ${pct(w.chanceClean)} chance it's Satisfactory` : ''}`,
-            `सबसे साफ़ ${windowLabel(w.start, w.end, t)}, लगभग ${w.pm25}, अभी ${a.pm25}${w.chanceClean != null ? `; संतोषजनक होने की ${pct(w.chanceClean)} संभावना` : ''}`,
+            `Cleanest ${windowLabel(w.start, w.end, t)}, AQI about ${aqiFromPm25(w.pm25)} against ${now} now${w.chanceClean != null ? `; ${pct(w.chanceClean)} chance it's Satisfactory` : ''}`,
+            `सबसे साफ़ ${windowLabel(w.start, w.end, t)}, AQI लगभग ${aqiFromPm25(w.pm25)}, अभी ${now}${w.chanceClean != null ? `; संतोषजनक होने की ${pct(w.chanceClean)} संभावना` : ''}`,
           ),
     };
   }
@@ -79,15 +81,15 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
     return {
       tone: 'missed',
       title: t('Keep practice indoors', 'प्रैक्टिस अंदर ही करें'),
-      sub: t(`PM2.5 about ${a.pm25} and not clearing soon`, `PM2.5 लगभग ${a.pm25}, जल्दी साफ़ नहीं होगी`),
+      sub: t(`AQI about ${now} and not clearing soon`, `AQI लगभग ${now}, जल्दी साफ़ नहीं होगी`),
     };
   }
   return {
     tone: 'tight',
     title: t('Short session only', 'बस छोटा सेशन'),
     sub: t(
-      `PM2.5 about ${a.pm25}, ${band(a.category)}, and no cleaner window ahead`,
-      `PM2.5 लगभग ${a.pm25}, ${band(a.category)}, आगे कोई साफ़ समय नहीं`,
+      `AQI about ${now}, ${band(a.category)}, and no cleaner window ahead`,
+      `AQI लगभग ${now}, ${band(a.category)}, आगे कोई साफ़ समय नहीं`,
     ),
   };
 }

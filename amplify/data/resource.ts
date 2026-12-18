@@ -1,6 +1,7 @@
 import { a, defineData, type ClientSchema } from '@aws-amplify/backend';
 import { fogCheck } from '../functions/fog-check/resource';
 import { airSync } from '../functions/air-sync/resource';
+import { shelterSync } from '../functions/shelter-sync/resource';
 
 const schema = a
   .schema({
@@ -54,6 +55,16 @@ const schema = a
         owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
+
+    // ---------- DUSIB's night shelters, refreshed by shelter-sync ----------
+    ShelterReport: a
+      .model({
+        /** ShelterReport from shared/dusib.ts, as JSON. */
+        report: a.json().required(),
+        reportUpdated: a.string(),
+        built: a.string(),
+      })
+      .authorization((allow) => [allow.authenticated().to(['read'])]),
 
     // ---------- Devices that asked for push notifications ----------
     PushSub: a
@@ -122,6 +133,8 @@ const schema = a
         claimedAt: a.datetime(),
         /** The shelter need this pickup is for, when claimed from a suggestion. */
         needId: a.id(),
+        /** How many of these the shelter still needed when the bundle was claimed for it. */
+        claimedFor: a.integer(),
       })
       .authorization((allow) => [allow.authenticated().to(['read']), allow.owner()]),
 
@@ -140,7 +153,7 @@ const schema = a
     // Claims go through a conditional write so two volunteers can't take the same bundle.
     claimBundle: a
       .mutation()
-      .arguments({ bundleId: a.id().required(), needId: a.id() })
+      .arguments({ bundleId: a.id().required(), needId: a.id(), claimedFor: a.integer() })
       .returns(a.ref('Bundle'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './claimBundle.js' })),
@@ -156,7 +169,7 @@ const schema = a
       ]),
     retargetBundle: a
       .mutation()
-      .arguments({ bundleId: a.id().required(), needId: a.id().required() })
+      .arguments({ bundleId: a.id().required(), needId: a.id().required(), claimedFor: a.integer() })
       .returns(a.ref('Bundle'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './retargetBundle.js' })),
@@ -164,6 +177,7 @@ const schema = a
   .authorization((allow) => [
     allow.resource(fogCheck),
     allow.resource(airSync),
+    allow.resource(shelterSync),
   ]);
 
 export type Schema = ClientSchema<typeof schema>;

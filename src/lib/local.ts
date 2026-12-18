@@ -3,7 +3,7 @@
 // seeded with sample data. Nothing leaves the browser; a reload resets it.
 
 import { assessConnection, decideAlert, type AlertMemory } from '../../shared/fog';
-import { categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
+import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
 import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
 
@@ -167,11 +167,11 @@ function refreshAir() {
   return true;
 }
 
-function claimBundle({ bundleId, needId }: { bundleId: string; needId?: string }) {
+function claimBundle({ bundleId, needId, claimedFor }: { bundleId: string; needId?: string; claimedFor?: number }) {
   const b = table('Bundle').find((r) => r.id === bundleId);
   if (!b || b.status !== 'AVAILABLE') return { data: null, errors: [{ message: 'Someone else already claimed this bundle.' }] };
   return {
-    data: patch('Bundle', { id: bundleId, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: now(), needId: needId ?? null }),
+    data: patch('Bundle', { id: bundleId, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: now(), needId: needId ?? null, claimedFor: claimedFor ?? null }),
     errors: undefined,
   };
 }
@@ -262,8 +262,8 @@ function seed() {
     const pm = worst.pm25!;
     const band = categorise(pm).toLowerCase();
     insert('Alert', pm > 90
-      ? { source: 'air', title: `Smog at ${worst.name}`, body: `PM2.5 is ${pm}, ${band}. Check the cleaner hours before heading out.`, refId: worst.id, read: false }
-      : { source: 'air', title: 'The air has cleared for now', body: `Even ${worst.name} is at ${pm}, ${band}. A good window to get outside.`, refId: worst.id, read: false });
+      ? { source: 'air', title: `Smog at ${worst.name}`, body: `AQI ${aqiFromPm25(pm)}, ${band}. Check the cleaner hours before heading out.`, refId: worst.id, read: false }
+      : { source: 'air', title: 'The air has cleared for now', body: `Even ${worst.name} is at AQI ${aqiFromPm25(pm)}, ${band}. A good window to get outside.`, refId: worst.id, read: false });
   }
   insert('Alert', { source: 'relief', title: 'Kashmere Gate is short of blankets', body: '15 blankets needed tonight; 43 are waiting at drop-off points.', refId: s2.id, read: false });
 }
@@ -280,12 +280,12 @@ export function createLocalClient() {
       refreshAir: async () => ({ data: refreshAir() }),
     },
     mutations: {
-      claimBundle: async (args: { bundleId: string }) => claimBundle(args),
+      claimBundle: async (args: { bundleId: string; needId?: string; claimedFor?: number }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
-      retargetBundle: async ({ bundleId, needId }: { bundleId: string; needId: string }) => {
+      retargetBundle: async ({ bundleId, needId, claimedFor }: { bundleId: string; needId: string; claimedFor?: number }) => {
         const b = table('Bundle').find((r) => r.id === bundleId);
         if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) return { data: null, errors: [{ message: 'You are not holding this bundle.' }] };
-        return { data: patch('Bundle', { id: bundleId, needId }), errors: undefined };
+        return { data: patch('Bundle', { id: bundleId, needId, claimedFor: claimedFor ?? null }), errors: undefined };
       },
     },
   };

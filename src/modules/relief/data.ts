@@ -4,7 +4,8 @@
 
 import { bedOdds } from '../../../shared/relief';
 import { useCallback, useEffect, useState } from 'react';
-import { client, type Model } from '../../lib/amplify';
+import { client, localMode, type Model } from '../../lib/amplify';
+import type { LiveStatus } from '../../lib/live';
 import type { ItemKind } from '../../../shared/relief';
 
 export type Point = Model<'CollectionPoint'>;
@@ -55,9 +56,21 @@ let official: Promise<OfficialData | null> | null = null;
 export function useOfficialShelters() {
   const [data, setData] = useState<OfficialData | null>(null);
   useEffect(() => {
-    official ??= fetch('/shelters.json')
-      .then((r) => (r.ok ? (r.json() as Promise<OfficialData>) : null))
-      .catch(() => null);
+    // Signed in: the copy the backend refreshes from DUSIB through the day.
+    // The sample day, or if that isn't there yet: the copy bundled with the app.
+    const bundled = () =>
+      fetch('/shelters.json')
+        .then((r) => (r.ok ? (r.json() as Promise<OfficialData>) : null))
+        .catch(() => null);
+    official ??= localMode
+      ? bundled()
+      : client.models.ShelterReport.get({ id: 'latest' })
+          .then(({ data }) => {
+            if (!data?.report) return bundled();
+            const report = (typeof data.report === 'string' ? JSON.parse(data.report) : data.report) as OfficialData;
+            return report.shelters?.length ? report : bundled();
+          })
+          .catch(() => bundled());
     let alive = true;
     void official.then((d) => alive && setData(d));
     return () => {
@@ -71,21 +84,29 @@ export function useOfficialShelters() {
 // so this polls instead of using observeQuery.
 export function useReliefData() {
   const [state, setState] = useState({ points: [] as Point[], shelters: [] as Shelter[], needs: [] as Need[], bundles: [] as Bundle[] });
+  // Whether the lists have loaded, so a failed load never reads as "no requests".
+  const [status, setStatus] = useState<LiveStatus>('loading');
   const reload = useCallback(async () => {
-    const [p, s, n, b] = await Promise.all([
-      client.models.CollectionPoint.list({ limit: 500 }),
-      client.models.Shelter.list({ limit: 500 }),
-      client.models.Need.list({ limit: 500 }),
-      client.models.Bundle.list({ limit: 1000 }),
-    ]);
-    setState({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+    try {
+      const [p, s, n, b] = await Promise.all([
+        client.models.CollectionPoint.list({ limit: 500 }),
+        client.models.Shelter.list({ limit: 500 }),
+        client.models.Need.list({ limit: 500 }),
+        client.models.Bundle.list({ limit: 1000 }),
+      ]);
+      if ([p, s, n, b].some((r) => r.errors?.length)) throw new Error('lists failed');
+      setState({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+      setStatus('ready');
+    } catch {
+      setStatus((st) => (st === 'ready' ? st : 'offline'));
+    }
   }, []);
   useEffect(() => {
     void reload();
     const t = setInterval(reload, 10_000);
     return () => clearInterval(t);
   }, [reload]);
-  return { ...state, reload };
+  return { ...state, reload, status };
 }
 
 export type Here = { lat: number; lon: number; real: boolean };

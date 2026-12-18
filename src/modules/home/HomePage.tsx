@@ -26,7 +26,10 @@ interface Card {
 /** The front door: a winter scene and one card per part of the app, each with what matters there right now. */
 export function HomePage({ goTo }: PageProps) {
   const { lang, t } = useLang();
-  const { alerts, trips, grounds, relief } = useWinter();
+  const { alerts, trips, grounds, relief, status: loaded } = useWinter();
+  // Until everything has answered, don't call anything empty.
+  const notYet = loaded === 'offline' ? t("Can't reach Snowbear right now", 'स्नोबेयर से संपर्क नहीं') : t('Loading…', 'लोड हो रहा है…');
+  const known = loaded === 'ready';
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30_000);
@@ -68,7 +71,7 @@ export function HomePage({ goTo }: PageProps) {
       name: t('Today', 'आज'),
       about: t('Everything on one map, through the day', 'पूरा दिन, एक मैप पर'),
       tone: unread ? 'tight' : 'safe',
-      status: unread ? t(`${unread} alert${unread > 1 ? 's' : ''} waiting`, `${unread} सूचनाएँ`) : t('Nothing needs you', 'कुछ ज़रूरी नहीं'),
+      status: unread ? t(`${unread} alert${unread > 1 ? 's' : ''} waiting`, `${unread} सूचनाएँ`) : known ? t('Nothing needs you', 'कुछ ज़रूरी नहीं') : notYet,
     },
     {
       tab: 'fog',
@@ -76,7 +79,7 @@ export function HomePage({ goTo }: PageProps) {
       name: t('Fog Watch', 'कोहरा निगरानी'),
       about: t('Will fog cost you the train?', 'कोहरे से ट्रेन तो नहीं छूटेगी?'),
       tone: top?.live.level ?? 'neutral',
-      status: trainV ? trainV.title : t('Add a journey', 'यात्रा जोड़ें'),
+      status: trainV ? trainV.title : known ? t('Add a journey', 'यात्रा जोड़ें') : notYet,
     },
     {
       tab: 'air',
@@ -84,7 +87,7 @@ export function HomePage({ goTo }: PageProps) {
       name: t('Clear Air', 'साफ़ हवा'),
       about: t('When the smog lifts enough to play', 'कब धुंध छँटे और खेल सकें'),
       tone: air?.tone ?? 'neutral',
-      status: air ? `${air.title}, ${ranked[0].g.name}` : t('Add a ground', 'ग्राउंड जोड़ें'),
+      status: air ? `${air.title}, ${ranked[0].g.name}` : known ? t('Add a ground', 'ग्राउंड जोड़ें') : notYet,
     },
     {
       tab: 'relief',
@@ -92,7 +95,7 @@ export function HomePage({ goTo }: PageProps) {
       name: t('Blanket Run', 'कंबल सेवा'),
       about: t('Warm clothes to the shelters that asked', 'गर्म कपड़े, ज़रूरतमंद रैन बसेरों तक'),
       tone: relief.needs.length === 0 ? 'neutral' : short ? 'tight' : 'safe',
-      status: relief.needs.length === 0 ? t('No requests yet', 'अभी कोई माँग नहीं') : short ? t(`${short} shelter${short > 1 ? 's' : ''} still short`, `${short} रैन बसेरों में कमी`) : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम'),
+      status: relief.needs.length === 0 ? (known ? t('No requests yet', 'अभी कोई माँग नहीं') : notYet) : short ? t(`${short} shelter${short > 1 ? 's' : ''} still short`, `${short} रैन बसेरों में कमी`) : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम'),
     },
   ];
 

@@ -257,6 +257,33 @@ export function refreshGround(readings: Reading[], series: HourValue[], prevBias
 }
 
 /** The factor to scale a ground's raw model series by: the learned bias, or for older data the ratio now. */
+/**
+ * The model's hour-by-hour series at a ground, corrected the way the forecast
+ * is: at now it equals the station-corrected reading shown on the card, and
+ * ahead of now the correction fades back to the model as the forecast's does
+ * (see `correction`), so the chart, the card and the clean windows agree.
+ */
+export function correctedSeries(
+  assessment: GroundAssessment | null | undefined,
+  forecast: AirForecast | null | undefined,
+  series: HourValue[],
+  nowMs: number,
+): HourValue[] {
+  const modelNow = valueAtSmooth(series, nowMs);
+  const x =
+    assessment?.pm25 != null && modelNow
+      ? Math.log(Math.max(1, assessment.pm25) / Math.max(1, modelNow))
+      : forecast?.bias
+        ? forecast.bias.x
+        : null;
+  if (x === null) return series;
+  return series.map((h) => {
+    const leadH = (Date.parse(h.at) - nowMs) / 3_600_000;
+    const fade = leadH <= 0 ? 1 : Math.exp(-leadH / BIAS_FADE_H);
+    return { at: h.at, value: h.value * Math.exp(x * fade) };
+  });
+}
+
 export function seriesFactor(assessment: GroundAssessment | null | undefined, forecast: AirForecast | null | undefined, series: HourValue[], nowMs: number): number {
   if (forecast?.bias) return Math.exp(forecast.bias.x);
   return assessment?.pm25 == null ? 1 : biasFactor(assessment.pm25, valueAtSmooth(series, nowMs));

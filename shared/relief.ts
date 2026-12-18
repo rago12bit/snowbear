@@ -12,6 +12,8 @@ export interface Bundle {
   status: 'AVAILABLE' | 'CLAIMED' | 'DELIVERED';
   /** Set when claimed for a specific shelter need. */
   needId?: string | null;
+  /** How many the shelter still needed when it was claimed (at most the bundle's size). */
+  claimedFor?: number | null;
 }
 
 export interface Need {
@@ -329,7 +331,10 @@ export function checkPickup(bundle: Bundle, needs: Need[], bundles: Bundle[]): P
     bundles.filter((b) => b.id !== bundle.id),
   );
   if (left <= 0) return { state: 'covered' };
-  if (left < bundle.quantity) return { state: 'partly', stillNeeded: left };
+  // Only a change since the claim counts: a load bigger than the request was
+  // known when it was taken, and the plan already said so.
+  const expected = Math.min(bundle.quantity, bundle.claimedFor ?? bundle.quantity);
+  if (left < expected) return { state: 'partly', stillNeeded: left };
   return { state: 'open' };
 }
 

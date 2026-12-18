@@ -1,5 +1,6 @@
 import { useScrub } from '../../lib/scrub';
 import { usePush } from '../../lib/push';
+import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
@@ -33,20 +34,14 @@ const metres = (m: number) => (m >= 10_000 ? '10 km+' : m >= 1000 ? `${(m / 1000
 
 export function FogPage(_: PageProps) {
   const t = useT();
-  const [trips, setTrips] = useState<Trip[]>([]);
+  const { items: trips, status, retry } = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }));
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [, tick] = useState(0);
 
   useEffect(() => {
-    const sub = client.models.Trip.observeQuery().subscribe({
-      next: ({ items }) => setTrips([...items]),
-    });
     const t = setInterval(() => tick((n) => n + 1), 30_000); // keep staleness honest
-    return () => {
-      sub.unsubscribe();
-      clearInterval(t);
-    };
+    return () => clearInterval(t);
   }, []);
 
   const active = trips
@@ -149,7 +144,9 @@ export function FogPage(_: PageProps) {
       {!localMode && active.length > 0 && <AlertSwitch />}
 
       <div className="mt-5 divide-y divide-line">
-        {active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
+        {status === 'offline' && <OfflineNote what="journeys" onRetry={retry} />}
+        {status === 'loading' && active.length === 0 && <Loading what="journeys" />}
+        {status === 'ready' && active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
         {active.map(({ trip, live }) => (
           <TripBoard key={trip.id} trip={trip} live={live} />
         ))}
@@ -221,6 +218,7 @@ export const expectedArr = (trip: Trip, live?: ConnectionAssessment) =>
 
 const arrivalAt = (trip: Trip, delay: number) => clock(new Date(Date.parse(trip.first.scheduledArr) + delay * MIN).toISOString());
 // A model is never certain: say "over 99%" or "under 1%" rather than 100% or 0%.
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const pct = (chance: number) => (chance > 0.99 ? 'over 99%' : chance < 0.01 ? 'under 1%' : `${Math.round(chance * 100)}%`);
 
 export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) => en) {
@@ -412,6 +410,12 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
           )}
         </p>
         <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        <p className="mt-1.5 text-xs text-muted">
+          {t(
+            "Indian Railways has no public live feed, so tell Snowbear how late it is: from the train, the platform display or NTES. Snowbear works out the rest, and the range widens the longer it's been since your last report.",
+            'रेलवे का कोई सार्वजनिक लाइव फ़ीड नहीं है, इसलिए देरी यहाँ बताइए: ट्रेन, प्लैटफ़ॉर्म डिस्प्ले या NTES से। बाकी हिसाब स्नोबेयर करेगा।',
+          )}
+        </p>
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <a
             className="inline-flex min-h-9 items-center gap-1.5 font-medium underline decoration-line underline-offset-4 hover:decoration-ink"
@@ -821,7 +825,7 @@ function Workings({ trip, live, previewing }: { trip: Trip; live: ConnectionAsse
   const at = (d: number) => arrivalAt(trip, d);
   const result = trip.second
     ? t(
-        `${pct(live.makeChance ?? 0)} chance of making ${trip.second.trainNo}. Arrival most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`,
+        `${cap(pct(live.makeChance ?? 0))} chance of making ${trip.second.trainNo}. Arrival most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`,
         `${trip.second.trainNo} पकड़ने की ${pct(live.makeChance ?? 0)} संभावना। सबसे संभावित पहुँच ${at(p50)}, 10 में 8 बार ${at(p10)} से ${at(p90)} के बीच।`,
       )
     : t(`Most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`, `सबसे संभावित ${at(p50)}, 10 में 8 बार ${at(p10)} से ${at(p90)} के बीच।`);

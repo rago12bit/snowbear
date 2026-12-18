@@ -19,6 +19,12 @@ interface LegDraft {
   m: { trainNo: string; from: string; to: string; dep: string; arr: string };
 }
 
+/** "16:55" as "4:55 PM", as times read everywhere else in the app. */
+const hhmmTo12 = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return Number.isFinite(h) ? `${((h + 11) % 12) + 1}:${String(m ?? 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` : hhmm;
+};
+
 const MIN = 60_000;
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (date: string, n: number) => {
@@ -232,7 +238,8 @@ function LegFields({
   const fromIdx = halts.findIndex((s) => s.code === leg.from);
   const dayName = (day: number) => (day === 1 ? t('day 1', 'पहला दिन') : t(`day ${day}`, `दिन ${day}`));
   const stopOption = (s: Stop, kind: 'dep' | 'arr'): Option<string> => {
-    const time = kind === 'dep' ? (s.dep ?? s.arr) : (s.arr ?? s.dep);
+    const raw = kind === 'dep' ? (s.dep ?? s.arr) : (s.arr ?? s.dep);
+    const time = raw ? hhmmTo12(raw) : null;
     return { value: s.code, label: s.name, sub: `${kind === 'dep' ? t('leaves', 'छूटती') : t('arrives', 'पहुँचती')} ${time ?? '—'}, ${dayName(s.day)}` };
   };
 
@@ -273,7 +280,7 @@ function LegFields({
                 <Select
                   value={leg.to}
                   onChange={(to) => setLeg((l) => ({ ...l, to }))}
-                  options={halts.map((s, i) => ({ ...stopOption(s, 'arr'), disabled: i <= fromIdx }))}
+                  options={halts.slice(fromIdx + 1).map((s) => stopOption(s, 'arr'))}
                   placeholder={t('Choose a station', 'स्टेशन चुनें')}
                 />
               </Field>
