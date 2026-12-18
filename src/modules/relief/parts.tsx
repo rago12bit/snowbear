@@ -1,0 +1,296 @@
+import type { ReactNode } from 'react';
+import { BedDouble, Building2, ChevronLeft, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
+import type { ItemKind } from '../../../shared/relief';
+import { SIGNAL, clock, cx } from '../../lib/ui';
+import { KINDS, KIND_LABEL, WHO_LABEL, directionsTo, freeBeds, plural, tel, typeLabel, whoFor, type AnyShelter } from './data';
+import { coldTone, type Cold, type Road } from './extras';
+
+/** "Step 2 of 3", with the steps as dots. */
+export function Steps({ at, of, title, onBack }: { at: number; of: number; title: string; onBack: () => void }) {
+  return (
+    <div className="mb-4">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onBack} className="-ml-1.5 rounded-lg p-1.5 text-muted hover:bg-frost hover:text-ink" aria-label="Back">
+          <ChevronLeft size={20} />
+        </button>
+        {of > 1 ? (
+          <>
+            <span className="text-sm text-muted">
+              Step {at} of {of}
+            </span>
+            <span className="ml-auto flex gap-1.5" aria-hidden>
+              {Array.from({ length: of }, (_, i) => (
+                <span key={i} className={cx('h-1.5 rounded-full transition-all duration-300', i < at ? 'w-6 bg-ice' : 'w-3 bg-line')} />
+              ))}
+            </span>
+          </>
+        ) : (
+          <span className="text-sm text-muted">Blanket Run</span>
+        )}
+      </div>
+      <h2 key={title} className="reveal board mt-2 text-3xl text-ink">
+        {title}
+      </h2>
+    </div>
+  );
+}
+
+const KIND_EMOJI: Record<ItemKind, string> = { blanket: '🛏️', jacket: '🧥', sweater: '🧶', socks: '🧦', cap: '🧢', other: '📦' };
+
+export function KindPicker({ value, onChange }: { value: ItemKind; onChange: (k: ItemKind) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What">
+      {KINDS.map((k) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={value === k}
+          onClick={() => onChange(k)}
+          className={cx(
+            'flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-sm transition-[background-color,border-color,transform] duration-200',
+            value === k ? 'border-ice bg-frost/70 font-semibold text-ice-deep' : 'border-line bg-card text-ink hover:-translate-y-0.5 hover:border-ice/50',
+          )}
+        >
+          <span className="text-2xl" aria-hidden>
+            {KIND_EMOJI[k]}
+          </span>
+          {KIND_LABEL[k]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Quantity({ value, onChange, kind }: { value: number; onChange: (n: number) => void; kind: ItemKind }) {
+  const step = (d: number) => onChange(Math.max(1, Math.min(999, value + d)));
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" onClick={() => step(-1)} disabled={value <= 1} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-card hover:border-ice disabled:opacity-40" aria-label="Fewer">
+        <Minus size={18} />
+      </button>
+      <input
+        type="number"
+        min={1}
+        value={value}
+        onChange={(e) => onChange(Math.max(1, Math.min(999, Math.round(Number(e.target.value) || 1))))}
+        className="board h-12 w-20 rounded-xl border border-line bg-card text-center text-3xl text-ink outline-none focus:border-ice"
+        aria-label="How many"
+      />
+      <button type="button" onClick={() => step(1)} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-card hover:border-ice" aria-label="More">
+        <Plus size={18} />
+      </button>
+      <span className="text-base text-muted">{plural(value, kind).replace(/^\d+ /, '')}</span>
+      <span className="ml-auto flex gap-1.5">
+        {[5, 10, 25].map((n) => (
+          <button key={n} type="button" onClick={() => onChange(n)} className={cx('rounded-full border px-2.5 py-1 text-xs', value === n ? 'border-ice bg-frost text-ice-deep' : 'border-line bg-card text-muted hover:text-ink')}>
+            {n}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
+/** A choosable row in a list of places. */
+export function PlaceRow({
+  title,
+  sub,
+  badges,
+  selected,
+  onClick,
+  right,
+}: {
+  title: string;
+  sub?: ReactNode;
+  badges?: ReactNode;
+  selected?: boolean;
+  onClick: () => void;
+  right?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cx(
+        'flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition-[background-color,border-color,box-shadow] duration-200',
+        selected ? 'border-ice bg-frost/60 shadow-[0_0_0_3px_rgb(42_111_211/0.15)]' : 'border-line bg-card hover:border-ice/50',
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold text-ink">{title}</span>
+        {sub && <span className="mt-0.5 block text-sm text-muted">{sub}</span>}
+        {badges && <span className="mt-2 flex flex-wrap gap-1.5">{badges}</span>}
+      </span>
+      {right}
+    </button>
+  );
+}
+
+export function Pill({ children, tone = 'ice' }: { children: ReactNode; tone?: 'ice' | 'stop' | 'go' | 'sodium' | 'muted' }) {
+  return (
+    <span
+      className={cx(
+        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+        tone === 'ice' && 'bg-frost text-ice-deep',
+        tone === 'stop' && 'bg-stop/10 text-stop',
+        tone === 'go' && 'bg-go/10 text-go',
+        tone === 'sodium' && 'bg-sodium/15 text-sodium-ink',
+        tone === 'muted' && 'bg-paper text-muted',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function ColdPill({ cold }: { cold?: Cold }) {
+  if (!cold) return null;
+  const tone = coldTone(cold.low);
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+      style={{ background: `color-mix(in srgb, ${SIGNAL[tone]} 13%, white)`, color: SIGNAL[tone] }}
+      title={`Lowest before 9 am, around ${clock(cold.at)}`}
+    >
+      <Thermometer size={12} /> {cold.low}°C tonight
+    </span>
+  );
+}
+
+export const km = (n: number) => (n < 1 ? `${Math.round(n * 1000)} m` : `${n < 10 ? n.toFixed(1) : Math.round(n)} km`);
+
+/**
+ * Everything about one shelter: who runs it and how to reach them, how full it
+ * was last night, what it has asked for, and how to get there.
+ */
+export function ShelterDetail({
+  shelter,
+  asks,
+  cold,
+  road,
+  here,
+  distance,
+  onBack,
+  actions,
+  helpline,
+  updated,
+}: {
+  shelter: AnyShelter;
+  asks: { id: string; kind: ItemKind; left: number }[];
+  cold?: Cold;
+  road?: Road;
+  here?: { lat: number; lon: number; real: boolean };
+  distance?: number;
+  onBack?: () => void;
+  actions?: ReactNode;
+  helpline?: string;
+  updated?: string | null;
+}) {
+  const o = shelter.official;
+  const free = o ? freeBeds(o) : null;
+  const who = o ? whoFor(o.purpose, o.name) : null;
+  const fullness = o && o.lastNight != null ? Math.min(1, o.lastNight / Math.max(1, o.capacity)) : null;
+  const TypeIcon = o?.type === 'TENT' ? Tent : Building2;
+
+  return (
+    <div className="reveal">
+      {onBack && (
+        <button type="button" onClick={onBack} className="-ml-1.5 mb-2 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-muted hover:bg-frost hover:text-ink">
+          <ChevronLeft size={17} /> Back
+        </button>
+      )}
+      <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+        <TypeIcon size={15} className="text-ice" />
+        <span>{o ? `${typeLabel(o.type)} night shelter, DUSIB no. ${o.code}${o.district ? `, ${o.district}` : ''}` : 'Shelter added by a volunteer'}</span>
+      </p>
+      <h2 className="board mt-1 text-3xl text-ink">{shelter.name}</h2>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {who && who !== 'general' && (
+          <Pill>
+            <Users size={12} /> {WHO_LABEL[who]}
+          </Pill>
+        )}
+        <ColdPill cold={cold} />
+        {distance != null && <Pill tone="muted">{road ? `${km(road.km)}, about ${road.min} min by road` : `${km(distance)} away`}{here && !here.real ? ' from the city centre' : ''}</Pill>}
+      </div>
+
+      {o && (
+        <div className="mt-4 rounded-2xl border border-line bg-card p-3.5">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="flex items-center gap-1.5 font-medium">
+              <BedDouble size={15} className="text-ice" /> {o.capacity} beds
+            </span>
+            <span className="text-muted">
+              {o.lastNight != null ? `${o.lastNight} slept here last night` : 'Last night not reported'}
+              {free != null && free > 0 && <b className="text-go">, about {free} free</b>}
+            </span>
+          </div>
+          {fullness != null && (
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
+              <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${fullness * 100}%`, background: fullness > 0.9 ? SIGNAL.missed : fullness > 0.6 ? SIGNAL.tight : SIGNAL.safe }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {asks.length > 0 ? (
+        <div className="mt-3 rounded-2xl border border-stop/25 bg-stop/5 p-3.5">
+          <p className="text-sm font-semibold text-stop">Asking for</p>
+          <ul className="mt-1 space-y-0.5 text-base">
+            {asks.map((a) => (
+              <li key={a.id}>{plural(a.left, a.kind)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-muted">No open request here. Blankets, jackets and mattresses in good condition are always accepted at government shelters.</p>
+      )}
+
+      {o?.agency && (
+        <div className="mt-3 rounded-2xl border border-line bg-card p-3.5">
+          <p className="text-xs text-muted">Run by</p>
+          <p className="font-semibold">{o.agency}</p>
+          {o.agencyPerson && <p className="text-sm text-muted">{o.agencyPerson}, for the agency</p>}
+          {o.agencyPhone && (
+            <a href={tel(o.agencyPhone)} className="mt-2 inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-base font-semibold text-ice-deep hover:border-ice">
+              <Phone size={16} /> {o.agencyPhone.replace(/(\d{5})(\d{5})/, '$1 $2')}
+            </a>
+          )}
+        </div>
+      )}
+      {helpline && (
+        <p className="mt-2 text-sm text-muted">
+          Government shelter helpline, free and round the clock:{' '}
+          <a href={tel(helpline)} className="font-semibold text-ice-deep underline">
+            {helpline}
+          </a>
+        </p>
+      )}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {actions}
+        <a
+          href={directionsTo(shelter, here?.real ? here : undefined)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-ice"
+        >
+          <Navigation size={16} /> Directions
+        </a>
+        {asks.length > 0 && (
+          <a
+            target="_blank"
+            rel="noreferrer"
+            href={`https://wa.me/?text=${encodeURIComponent(`${shelter.name} night shelter needs ${asks.map((a) => plural(a.left, a.kind)).join(', ')}${cold ? `. It drops to ${cold.low}°C tonight` : ''}. Can you help?`)}`}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-ice"
+          >
+            <Share2 size={16} /> Share
+          </a>
+        )}
+      </div>
+      {o && updated && <p className="mt-4 text-xs text-muted">Beds and contacts from DUSIB's public occupancy report, {updated}.</p>}
+    </div>
+  );
+}

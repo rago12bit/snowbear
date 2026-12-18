@@ -1,3 +1,4 @@
+import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, CookingPot, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
@@ -138,6 +139,7 @@ export function TodayPage({ goTo }: PageProps) {
   const smog = useMemo(() => airField(spots, span), [span, spots.map((x) => x.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Blankets
+  const officialShelters = useOfficialShelters();
   const plainBundles = relief.bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId }));
   const shortShelters = new Set(
     relief.needs
@@ -228,10 +230,14 @@ export function TodayPage({ goTo }: PageProps) {
       relief.shelters.forEach((s) =>
         pins.push({ id: s.id, lat: s.lat, lon: s.lon, label: s.name, color: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe, radius: 7, glow: shortShelters.has(s.id) }),
       );
+      // Government night shelters that have asked for clothes.
+      officialShelters?.shelters
+        .filter((s) => shortShelters.has(s.id))
+        .forEach((s) => pins.push({ id: s.id, lat: s.lat, lon: s.lon, label: `${s.name}: asking for warm clothes`, color: SIGNAL.missed, radius: 7, glow: true }));
     }
     return { pins, lines };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus, hq, lang, visibility, span, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size]);
+  }, [focus, hq, lang, visibility, span, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size, officialShelters]);
 
   // Trains glide every frame.
   const movers: Mover[] = show('trains')

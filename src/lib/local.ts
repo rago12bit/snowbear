@@ -301,9 +301,10 @@ function seed() {
   const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433 });
   const p2 = insert('CollectionPoint', { name: 'College gate, North Campus', lat: 28.6889, lon: 77.2095 });
   const p3 = insert('CollectionPoint', { name: 'Gurudwara, Rajouri Garden', lat: 28.6415, lon: 77.1209 });
-  const s1 = insert('Shelter', { name: 'Night shelter, Sarai Kale Khan', lat: 28.5890, lon: 77.2580 });
-  const s2 = insert('Shelter', { name: 'Night shelter, Kashmere Gate', lat: 28.6675, lon: 77.2286 });
-  const s3 = insert('Shelter', { name: 'Night shelter, Uttam Nagar', lat: 28.6219, lon: 77.0590 });
+  // Requests at real government night shelters (ids from public/shelters.json).
+  const s1 = { id: 'dusib-010' }; // Nizamuddin Basti
+  const s2 = { id: 'dusib-027' }; // Kashmere Gate
+  const s3 = { id: 'dusib-011' }; // Fatehpuri, Old Delhi station
   const n1 = insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 12 });
   insert('Need', { shelterId: s2.id, kind: 'blanket', quantity: 15, fulfilled: 0 });
   const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0 });

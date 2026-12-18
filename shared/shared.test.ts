@@ -385,3 +385,16 @@ test('amounts scale and keep their units', () => {
   assert.equal(prettyNumber(0.333), '⅓');
   assert.equal(servingCount('serves 4 people'), 4);
 });
+
+import { remainingNeed as remaining } from './relief.ts';
+
+test('clothes dropped at the shelter count toward its request', () => {
+  const need = { id: 'n1', shelterId: 'dusib-007', kind: 'blanket' as const, quantity: 20, fulfilled: 5 };
+  const bundles = [
+    { id: 'b1', pointId: 'dusib-007', kind: 'blanket' as const, quantity: 6, status: 'DELIVERED' as const, needId: 'n1' },
+    { id: 'b2', pointId: 'p1', kind: 'blanket' as const, quantity: 4, status: 'CLAIMED' as const, needId: 'n1' },
+    // Delivered through a pickup: already in `fulfilled`, so not counted twice.
+    { id: 'b3', pointId: 'p1', kind: 'blanket' as const, quantity: 5, status: 'DELIVERED' as const, needId: 'n1' },
+  ];
+  assert.equal(remaining(need, bundles), 5);
+});

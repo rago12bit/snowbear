@@ -1,467 +1,287 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { CheckCircle2, Navigation, Pencil, Plus, QrCode, Share2, Thermometer, Trash2, Undo2, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
+import { haversineKm } from '../../../shared/air';
 import { remainingNeed, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
-import { client, currentUserId, errorText, type Model } from '../../lib/amplify';
+import { client, currentUserId, errorText } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
-import { Board, Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, Select, clock, cx, type Tone } from '../../lib/ui';
-import { KIND_HI, useT, type T } from '../../lib/i18n';
-import { coldTone, useRoads, useTonightLows } from './extras';
+import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL } from '../../lib/ui';
+import { useRoads, useTonightLows, type Cold, type Road } from './extras';
 import { Poster } from './Poster';
+import {
+  KIND_LABEL,
+  WHO_LABEL,
+  directionsTo,
+  freeBeds,
+  plural,
+  tel,
+  typeLabel,
+  useHere,
+  useOfficialShelters,
+  useReliefData,
+  whoFor,
+  type AnyShelter,
+  type Bundle,
+  type Need,
+  type Point,
+} from './data';
+import { ColdPill, KindPicker, Pill, PlaceRow, Quantity, ShelterDetail, Steps, km } from './parts';
 
-type Point = Model<'CollectionPoint'>;
-type Shelter = Model<'Shelter'>;
-type Need = Model<'Need'>;
-type Bundle = Model<'Bundle'>;
+type Mode = 'home' | 'give' | 'deliver' | 'bed' | 'ask' | 'point';
+type Ask = { id: string; shelterId: string; kind: ItemKind; left: number };
 
-const KINDS: ItemKind[] = ['blanket', 'jacket', 'sweater', 'socks', 'cap', 'other'];
-const plural = (n: number, kind: string, t: T) =>
-  t(`${n} ${kind === 'socks' ? 'pairs of socks' : n === 1 ? kind : `${kind}s`}`, `${n} ${kind === 'socks' ? 'जोड़ी मोज़े' : KIND_HI[kind] ?? kind}`);
-const directions = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) =>
-  `https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lon}&destination=${b.lat},${b.lon}&travelmode=driving`;
-
-// Claims run through a custom mutation, which doesn't fire model subscriptions,
-// so this page polls instead of using observeQuery.
-function useReliefData() {
-  const [state, setState] = useState({ points: [] as Point[], shelters: [] as Shelter[], needs: [] as Need[], bundles: [] as Bundle[] });
-  const reload = useCallback(async () => {
-    const [p, s, n, b] = await Promise.all([
-      client.models.CollectionPoint.list({ limit: 500 }),
-      client.models.Shelter.list({ limit: 500 }),
-      client.models.Need.list({ limit: 500 }),
-      client.models.Bundle.list({ limit: 1000 }),
-    ]);
-    setState({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
-  }, []);
-  useEffect(() => {
-    void reload();
-    const t = setInterval(reload, 10_000);
-    return () => clearInterval(t);
-  }, [reload]);
-  return { ...state, reload };
-}
-
-type Adding = 'point' | 'shelter' | 'bundle' | 'need' | null;
+const HELPLINE = '14461';
 
 export function ReliefPage(_: PageProps) {
-  const t = useT();
-  const { points, shelters, needs, bundles, reload } = useReliefData();
+  const data = useReliefData();
+  const { points, needs, bundles, reload } = data;
+  const official = useOfficialShelters();
+  const { here, state: hereState, ask: askHere } = useHere();
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [adding, setAdding] = useState<Adding>(null);
+  const [mode, setMode] = useState<Mode>('home');
+  const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
+  const [posterFor, setPosterFor] = useState<Point | null>(null);
+  // The give and ask flows choose a place from the map as well as from lists.
+  const [mapChoice, setMapChoice] = useState<string | null>(null);
 
   useEffect(() => {
     currentUserId().then(setMe);
   }, []);
 
-  const pointById = useMemo(() => new Map(points.map((p) => [p.id, p])), [points]);
+  const shelters: AnyShelter[] = useMemo(
+    () => [
+      ...(official?.shelters ?? []).map((o) => ({ id: o.id, name: o.name, lat: o.lat, lon: o.lon, official: o })),
+      ...data.shelters.map((s) => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, own: s })),
+    ],
+    [official, data.shelters],
+  );
   const shelterById = useMemo(() => new Map(shelters.map((s) => [s.id, s])), [shelters]);
+  const pointById = useMemo(() => new Map(points.map((p) => [p.id, p])), [points]);
 
   const plainBundles: PlainBundle[] = useMemo(
-    () =>
-      bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId })),
+    () => bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId })),
     [bundles],
   );
   const plainNeeds: PlainNeed[] = useMemo(
     () => needs.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 })),
     [needs],
   );
+  const openAsks: Ask[] = useMemo(
+    () => plainNeeds.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind, left: remainingNeed(n, plainBundles) })).filter((a) => a.left > 0 && shelterById.has(a.shelterId)),
+    [plainNeeds, plainBundles, shelterById],
+  );
+  const asksAt = (id: string) => openAsks.filter((a) => a.shelterId === id);
+  const asking = useMemo(() => new Set(openAsks.map((a) => a.shelterId)), [openAsks]);
   const suggestions = useMemo(() => suggestPickups(plainBundles, plainNeeds, points, shelters), [plainBundles, plainNeeds, points, shelters]);
+  const mine = bundles.filter((b) => b.status === 'CLAIMED' && b.claimedBy === me);
+  const isMine = (owner?: string | null) => !!me && !!owner && (owner === me || owner.startsWith(`${me}::`));
+  const dist = (p: { lat: number; lon: number }) => haversineKm(here, p);
+
+  const nearest = useMemo(() => [...shelters].sort((a, b) => haversineKm(here, a) - haversineKm(here, b)), [shelters, here]);
+  // Tonight's low for the shelters that matter now: the asking ones, the chosen one, the nearest few.
+  const chosen = selected ?? mapChoice;
+  const watch = useMemo(() => {
+    const ids = new Set([...asking, ...(chosen ? [chosen] : []), ...nearest.slice(0, 8).map((s) => s.id)]);
+    return [...ids]
+      .map((id) => shelterById.get(id))
+      .filter((s): s is AnyShelter => !!s)
+      .slice(0, 40);
+  }, [asking, chosen, nearest, shelterById]);
+  const lows = useTonightLows(watch);
 
   const act = async (fn: () => Promise<{ errors?: unknown }>) => {
     const { errors } = await fn();
     setError(errors ? errorText(errors) : null);
     await reload();
+    return !errors;
   };
   const claim = (id: string, needId?: string) => act(() => client.mutations.claimBundle({ bundleId: id, needId }));
   const release = (id: string, delivered = false) => act(() => client.mutations.releaseBundle({ bundleId: id, delivered }));
 
-  const mine = bundles.filter((b) => b.status === 'CLAIMED' && b.claimedBy === me);
-  const waiting = bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
-  const delivered = bundles.filter((b) => b.status === 'DELIVERED').reduce((n, b) => n + b.quantity, 0);
-  const shortShelters = new Set(plainNeeds.filter((n) => remainingNeed(n, plainBundles) > 0).map((n) => n.shelterId));
-  const stillNeeded = plainNeeds.reduce((s, n) => s + remainingNeed(n, plainBundles), 0);
+  const go = (m: Mode) => {
+    setMode(m);
+    setSelected(null);
+    setMapChoice(null);
+    setPicked(m === 'point' ? { lat: here.lat, lon: here.lon } : null);
+    setError(null);
+  };
 
-  // Real road routes for every pickup on the map, and how cold each shelter gets tonight.
+  // Routes: from you to the chosen place, and the pickups when delivering.
+  const chosenPlace = chosen ? (shelterById.get(chosen) ?? pointById.get(chosen)) : undefined;
+  const pickupPair = (b: Bundle | undefined, needId?: string | null) => {
+    const need = needs.find((n) => n.id === needId);
+    const a = b && pointById.get(b.pointId);
+    const z = need && shelterById.get(need.shelterId);
+    return a && z ? { from: a, to: z } : null;
+  };
   const pairs = [
-    ...suggestions.flatMap((s) => {
-      const b = bundles.find((x) => x.id === s.bundleId);
-      const need = needs.find((n) => n.id === s.needId);
-      const a = b && pointById.get(b.pointId);
-      const z = need && shelterById.get(need.shelterId);
-      return a && z ? [{ id: `s-${s.bundleId}`, from: a, to: z }] : [];
-    }),
-    ...mine.flatMap((b) => {
-      const need = needs.find((n) => n.id === b.needId);
-      const a = pointById.get(b.pointId);
-      const z = need && shelterById.get(need.shelterId);
-      return a && z ? [{ id: `m-${b.id}`, from: a, to: z }] : [];
-    }),
+    ...(chosenPlace && mode !== 'deliver' && mode !== 'ask' ? [{ id: `you-${chosen}`, from: here, to: chosenPlace }] : []),
+    ...(mode === 'deliver'
+      ? [
+          ...mine.flatMap((b) => {
+            const p = pickupPair(b, b.needId);
+            return p ? [{ id: `m-${b.id}`, ...p }] : [];
+          }),
+          ...suggestions.slice(0, 8).flatMap((s) => {
+            const p = pickupPair(
+              bundles.find((x) => x.id === s.bundleId),
+              s.needId,
+            );
+            return p ? [{ id: `s-${s.bundleId}`, ...p }] : [];
+          }),
+        ]
+      : []),
   ];
   const routes = useRoads(pairs);
-  const lows = useTonightLows(shelters);
-  const coldest = shelters.filter((x) => lows[x.id]).sort((a, b) => lows[a.id].low - lows[b.id].low)[0];
-  const [posterFor, setPosterFor] = useState<Point | null>(null);
-  const isMine = (owner?: string | null) => !!me && !!owner && (owner === me || owner.startsWith(`${me}::`));
-  const remove = (fn: () => Promise<{ errors?: unknown }>) => act(fn);
 
-  const verdict: { tone: Tone; title: string; sub: string; cold?: boolean } =
-    plainNeeds.length === 0
-      ? {
-          tone: 'neutral',
-          title: t('No requests yet', 'अभी कोई माँग नहीं'),
-          sub: t('Add a shelter and what it needs to start matching donations.', 'दान मिलाने के लिए कोई रैन बसेरा और उसकी ज़रूरत जोड़ें।'),
-        }
-      : shortShelters.size === 0
-        ? {
-            tone: 'safe',
-            title: t('Every shelter is covered', 'हर रैन बसेरे का इंतज़ाम हो गया'),
-            sub: t(`${delivered} items delivered; the rest are on the way.`, `${delivered} चीज़ें पहुँच गईं; बाक़ी रास्ते में हैं।`),
-          }
-        : {
-            tone: suggestions.length ? 'tight' : 'missed',
-            cold: true,
-            title: t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short`, `${shortShelters.size} रैन बसेरों में अभी कमी`),
-            sub: suggestions.length
-              ? t(
-                  `${stillNeeded} items needed. ${suggestions.length} pickup${suggestions.length > 1 ? 's' : ''} below would cover them.`,
-                  `${stillNeeded} चीज़ें चाहिए। नीचे के ${suggestions.length} पिकअप से पूरी हो जाएँगी।`,
-                )
-              : t(`${stillNeeded} items needed and nothing matching is waiting yet.`, `${stillNeeded} चीज़ें चाहिए, पर अभी मेल खाता कुछ नहीं रखा है।`),
-          };
+  function pickOnMap(id: string) {
+    if (mode === 'give' || mode === 'ask') return setMapChoice(id);
+    if (mode === 'point') return;
+    setSelected(id);
+  }
 
+  // ---------- the map ----------
+  const bedMode = mode === 'bed';
   const pins: Pin[] = [
-    ...points.map((p) => {
-      const stock = bundles.filter((b) => b.pointId === p.id && b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
-      return { id: p.id, lat: p.lat, lon: p.lon, label: t(`${p.name}: ${stock} items waiting`, `${p.name}: ${stock} चीज़ें रखी हैं`), color: '#0f2140', radius: 8 };
+    ...shelters.map((s) => {
+      const o = s.official;
+      const free = o ? freeBeds(o) : null;
+      const color = bedMode
+        ? free == null
+          ? SIGNAL.neutral
+          : free >= 10
+            ? SIGNAL.safe
+            : free > 0
+              ? SIGNAL.tight
+              : SIGNAL.missed
+        : asking.has(s.id)
+          ? SIGNAL.missed
+          : '#2a6fd3';
+      return {
+        id: s.id,
+        lat: s.lat,
+        lon: s.lon,
+        label: `${s.name}${asking.has(s.id) && !bedMode ? ': asking for clothes' : bedMode && free != null ? `: about ${free} beds free` : ''}`,
+        color,
+        radius: asking.has(s.id) && !bedMode ? 7 : o?.type === 'TENT' ? 4.5 : 6,
+        glow: asking.has(s.id) && !bedMode,
+        selected: s.id === chosen,
+        onClick: () => pickOnMap(s.id),
+      };
     }),
-    ...shelters.map((s) => ({
-      id: s.id,
-      lat: s.lat,
-      lon: s.lon,
-      label: `${s.name}: ${shortShelters.has(s.id) ? t('still short', 'अभी कमी') : t('covered', 'इंतज़ाम हो गया')}`,
-      color: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe,
-      radius: 9,
-      glow: shortShelters.has(s.id),
-    })),
+    ...(bedMode
+      ? []
+      : points.map((p) => ({ id: p.id, lat: p.lat, lon: p.lon, label: `${p.name}: collection drive`, color: '#0f2140', radius: 7, selected: p.id === chosen, onClick: () => pickOnMap(p.id) }))),
+    ...(here.real ? [{ id: 'you', lat: here.lat, lon: here.lon, label: 'You are here', color: '#7cc0ff', radius: 7, glow: true }] : []),
   ];
-  const lines: Line[] = [
-    ...suggestions.flatMap((s) => {
-      const b = bundles.find((x) => x.id === s.bundleId);
-      const need = needs.find((n) => n.id === s.needId);
-      const a = b && pointById.get(b.pointId);
-      const z = need && shelterById.get(need.shelterId);
-      return a && z
-        ? [
-            {
-              id: `s-${s.bundleId}`,
-              points: routes[`s-${s.bundleId}`]?.points ?? ([[a.lat, a.lon], [z.lat, z.lon]] as [number, number][]),
-              color: SIGNAL.tight,
-              dashed: true,
-              weight: 3,
-              label: `${plural(s.quantity, s.kind, t)}, ${routes[`s-${s.bundleId}`] ? `${routes[`s-${s.bundleId}`].km} km by road` : `${s.distanceKm} km`}`,
-            },
-          ]
-        : [];
-    }),
-    ...mine.flatMap((b) => {
-      const need = needs.find((n) => n.id === b.needId);
-      const a = pointById.get(b.pointId);
-      const z = need && shelterById.get(need.shelterId);
-      return a && z
-        ? [{ id: `m-${b.id}`, points: routes[`m-${b.id}`]?.points ?? ([[a.lat, a.lon], [z.lat, z.lon]] as [number, number][]), color: '#1b4fa3', weight: 4, flow: true, label: 'Your pickup' }]
-        : [];
-    }),
-  ];
+  const lines: Line[] = pairs.map((p) => {
+    const pickup = p.id.startsWith('s-');
+    return {
+      id: p.id,
+      points: routes[p.id]?.points ?? ([[p.from.lat, p.from.lon], [p.to.lat, p.to.lon]] as [number, number][]),
+      color: pickup ? SIGNAL.tight : '#1b4fa3',
+      dashed: pickup || !routes[p.id],
+      flow: !pickup,
+      weight: pickup ? 3 : 4,
+    };
+  });
 
-  const placing = adding === 'point' || adding === 'shelter';
+  const focus: [number, number] | null = chosenPlace ? [chosenPlace.lat, chosenPlace.lon] : null;
+  const placing = mode === 'point';
+
+  const headline =
+    mode === 'point'
+      ? 'Drag the pin to the exact spot, or tap the map.'
+      : mode === 'give' && !mapChoice
+        ? 'Tap a shelter on the map, or pick one from the list.'
+        : mode === 'ask' && !mapChoice
+          ? 'Tap the shelter on the map, or search for it.'
+          : bedMode
+            ? 'Green: beds free last night. Amber: a few. Red: full.'
+            : official
+              ? `${shelters.length} night shelters, ${asking.size} asking for clothes`
+              : 'Loading the night shelters…';
+
+  const ctx: Ctx = {
+    here,
+    hereState,
+    askHere,
+    shelters,
+    nearest,
+    shelterById,
+    pointById,
+    points,
+    asksAt,
+    openAsks,
+    lows,
+    routes,
+    dist,
+    act,
+    claim,
+    release,
+    isMine,
+    setPosterFor,
+    helpline: official?.helpline,
+    updated: official?.reportUpdated ?? null,
+  };
+
+  const detail = selected ? shelterById.get(selected) : undefined;
+  const detailPoint = selected ? pointById.get(selected) : undefined;
 
   return (
     <MapSheet
-      map={(pad) => <MapView fill fit={!placing} pins={pins} lines={lines} picked={picked} onPick={placing ? setPicked : undefined} padBottom={pad} />}
-      overlay={
-        <Headline tone={verdict.tone === 'safe' ? 'go' : verdict.tone === 'missed' ? 'stop' : verdict.tone === 'tight' ? 'sodium' : undefined}>
-          {placing ? (
-            adding === 'point' ? (
-              t('Tap the map where the collection point is.', 'मैप पर वहाँ टैप करें जहाँ संग्रह केंद्र है।')
-            ) : (
-              t('Tap the map where the shelter is.', 'मैप पर वहाँ टैप करें जहाँ रैन बसेरा है।')
-            )
-          ) : (
-            <>
-              {t(`${waiting} items waiting`, `${waiting} चीज़ें रखी हैं`)}
-              {shortShelters.size > 0 && (
-                <span className="text-muted">
-                  , {t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} short`, `${shortShelters.size} रैन बसेरों में कमी`)}
-                </span>
-              )}
-            </>
-          )}
-        </Headline>
-      }
+      map={(pad) => <MapView fill fit={!placing && !focus} focus={focus} pins={pins} lines={lines} picked={picked} onPick={placing ? setPicked : undefined} padBottom={pad} />}
+      overlay={<Headline tone={mode === 'home' && asking.size ? 'stop' : undefined}>{headline}</Headline>}
     >
-      <h1 className="board text-3xl">{t('Blanket Run', 'कंबल अभियान')}</h1>
-      <p className="mt-1.5 text-base text-muted">
-        {t(
-          'Get donated warm clothes to the shelters that asked, without two volunteers driving the same load.',
-          'दान के गर्म कपड़े उन रैन बसेरों तक पहुँचाएँ जिन्होंने माँगे हैं, ताकि दो स्वयंसेवक एक ही सामान न ले जाएँ।',
-        )}
-      </p>
       <ErrorNote message={error} />
-
-      <div className="mt-5">
-        <Board
-          tone={verdict.tone}
-          sub={
-            <>
-              {verdict.sub}
-              {coldest && (
-                <span className="mt-1 flex items-center gap-1.5">
-                  <Thermometer size={14} className="text-ice" />
-                  Coldest tonight: {coldest.name}, {lows[coldest.id].low}°C around {clock(lows[coldest.id].at)}.
-                </span>
-              )}
-            </>
-          }
-        >
-          {verdict.title}
-        </Board>
+      <div key={`${mode}-${selected ?? ''}`} className="page-in">
+        {detail ? (
+          <ShelterDetail
+            shelter={detail}
+            asks={asksAt(detail.id)}
+            cold={lows[detail.id]}
+            road={routes[`you-${detail.id}`]}
+            here={here}
+            distance={dist(detail)}
+            helpline={detail.official ? (official?.helpline.tollFree ?? HELPLINE) : undefined}
+            updated={official?.reportUpdated}
+            onBack={() => setSelected(null)}
+            actions={
+              <Button
+                onClick={() => {
+                  setMode('give');
+                  setSelected(null);
+                  setMapChoice(detail.id);
+                }}
+              >
+                <HandHeart size={16} /> Give here
+              </Button>
+            }
+          />
+        ) : detailPoint ? (
+          <PointDetail point={detailPoint} ctx={ctx} onBack={() => setSelected(null)} />
+        ) : mode === 'give' ? (
+          <GiveFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onDone={() => go('home')} />
+        ) : mode === 'deliver' ? (
+          <DeliverFlow ctx={ctx} suggestions={suggestions} mine={mine} needs={needs} bundles={bundles} onBack={() => go('home')} />
+        ) : mode === 'bed' ? (
+          <BedFlow ctx={ctx} onPick={setSelected} onBack={() => go('home')} />
+        ) : mode === 'ask' ? (
+          <AskFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onDone={() => go('home')} />
+        ) : mode === 'point' ? (
+          <PointFlow ctx={ctx} picked={picked} setPicked={setPicked} onDone={() => go('home')} />
+        ) : (
+          <Home ctx={ctx} go={go} onPick={setSelected} mine={mine.length} />
+        )}
       </div>
 
-      {mine.length > 0 && (
-        <Section title={t('Your pickups', 'आपके पिकअप')}>
-          {mine.map((b) => {
-            const need = needs.find((n) => n.id === b.needId);
-            const from = pointById.get(b.pointId);
-            const to = need && shelterById.get(need.shelterId);
-            return (
-              <div key={b.id} className="rounded-2xl border border-ink/25 bg-card p-4">
-                <p className="text-lg font-semibold">{plural(b.quantity, b.kind, t)}</p>
-                <p className="mt-0.5 text-sm text-muted">
-                  {from?.name}
-                  {to ? ` to ${to.name}` : ''}
-                  {routes[`m-${b.id}`] && `, ${routes[`m-${b.id}`].km} km, about ${routes[`m-${b.id}`].min} min by road`}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button onClick={() => release(b.id, true)}>
-                    <CheckCircle2 size={16} /> {t('Delivered', 'पहुँचा दिया')}
-                  </Button>
-                  {from && to && (
-                    <a
-                      href={directions(from, to)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
-                    >
-                      <Navigation size={16} /> {t('Directions', 'रास्ता')}
-                    </a>
-                  )}
-                  <Button variant="quiet" onClick={() => release(b.id)}>
-                    <Undo2 size={16} /> {t('Give it back', 'वापस छोड़ें')}
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </Section>
-      )}
-
-      <Section title={t('Pickups that would help', 'ये पिकअप मदद करेंगे')}>
-        {suggestions.length === 0 ? (
-          <Empty>
-            {plainNeeds.length === 0
-              ? t('No shelter has asked for anything yet.', 'अभी किसी रैन बसेरे ने कुछ नहीं माँगा।')
-              : shortShelters.size === 0
-                ? t('Every request already has a pickup on the way.', 'हर माँग के लिए पिकअप रास्ते में है।')
-                : t('Nothing waiting matches what shelters asked for. Log a donation below.', 'रखा हुआ सामान माँग से मेल नहीं खाता। नीचे दान दर्ज करें।')}
-          </Empty>
-        ) : (
-          <ul className="divide-y divide-line rounded-2xl border border-line bg-card">
-            {suggestions.map((s) => (
-              <li key={s.bundleId} className="flex items-center gap-3 p-4">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{plural(s.quantity, s.kind, t)}</p>
-                  <p className="text-sm text-muted">
-                    {s.pointName} to {s.shelterName},{' '}
-                    {routes[`s-${s.bundleId}`] ? `${routes[`s-${s.bundleId}`].km} km, about ${routes[`s-${s.bundleId}`].min} min by road` : `${s.distanceKm} km`}
-                    {lows[needs.find((n) => n.id === s.needId)?.shelterId ?? ''] && (
-                      <span className="whitespace-nowrap">, {lows[needs.find((n) => n.id === s.needId)!.shelterId].low}°C tonight</span>
-                    )}
-                  </p>
-                </div>
-                <Button onClick={() => claim(s.bundleId, s.needId)}>{t("I'll take it", 'मेरे ज़िम्मे')}</Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title={t('Shelters', 'रैन बसेरे')}>
-        {shelters.length === 0 ? (
-          <Empty>{t('No shelters added yet.', 'अभी कोई रैन बसेरा नहीं जोड़ा गया।')}</Empty>
-        ) : (
-          <div className="space-y-4">
-            {[...shelters]
-              .sort((a, b) => Number(shortShelters.has(b.id)) - Number(shortShelters.has(a.id)) || (lows[a.id]?.low ?? 99) - (lows[b.id]?.low ?? 99))
-              .map((s) => {
-                const own = plainNeeds.filter((n) => n.shelterId === s.id);
-                const cold = lows[s.id];
-                const short = own.map((n) => ({ n, left: remainingNeed(n, plainBundles) })).filter((x) => x.left > 0);
-                return (
-                  <div key={s.id} className="rounded-2xl border border-line bg-card p-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe }} />
-                      <PlaceName
-                        name={s.name}
-                        editable={isMine(s.owner)}
-                        onRename={(name) => act(() => client.models.Shelter.update({ id: s.id, name }))}
-                      />
-                      {cold && (
-                        <span
-                          className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                          style={{ background: `color-mix(in srgb, ${SIGNAL[coldTone(cold.low)]} 14%, white)`, color: SIGNAL[coldTone(cold.low)] }}
-                          title={`Lowest before 9 am, around ${clock(cold.at)}`}
-                        >
-                          <Thermometer size={12} /> {cold.low}°C tonight
-                        </span>
-                      )}
-                    </div>
-                    {own.length === 0 ? (
-                      <p className="mt-1 text-sm text-muted">{t('No requests.', 'कोई माँग नहीं।')}</p>
-                    ) : (
-                      own.map((n) => (
-                        <NeedBar
-                          key={n.id}
-                          need={n}
-                          bundles={plainBundles}
-                          editable={isMine(needs.find((x) => x.id === n.id)?.owner)}
-                          onChange={(quantity) => act(() => client.models.Need.update({ id: n.id, quantity }))}
-                          onRemove={() => remove(() => client.models.Need.delete({ id: n.id }))}
-                        />
-                      ))
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                      {short.length > 0 && (
-                        <a
-                          className="inline-flex items-center gap-1.5 font-medium text-ice-deep hover:underline"
-                          target="_blank"
-                          rel="noreferrer"
-                          href={`https://wa.me/?text=${encodeURIComponent(
-                            `${s.name} still needs ${short.map((x) => plural(x.left, x.n.kind, t)).join(', ')}${cold ? `. It drops to ${cold.low}°C tonight` : ''}. Can you help? Drop warm clothes at a collection point or pick up a load.`,
-                          )}`}
-                        >
-                          <Share2 size={14} /> Share what's needed
-                        </a>
-                      )}
-                      <a className="inline-flex items-center gap-1.5 font-medium text-ice-deep hover:underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`}>
-                        <Navigation size={14} /> Find it
-                      </a>
-                      {isMine(s.owner) && (
-                        <ConfirmDelete label="shelter" onConfirm={() => remove(() => client.models.Shelter.delete({ id: s.id }))} />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        )}
-      </Section>
-
-      <Section title={t('Waiting at collection points', 'संग्रह केंद्रों पर रखा सामान')}>
-        {points.length === 0 ? (
-          <Empty>{t('No collection points yet.', 'अभी कोई संग्रह केंद्र नहीं।')}</Empty>
-        ) : (
-          <div className="space-y-4">
-            {points.map((p) => {
-              const here = bundles.filter((b) => b.pointId === p.id && b.status !== 'DELIVERED');
-              return (
-                <div key={p.id} className="rounded-2xl border border-line bg-card p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <PlaceName name={p.name} editable={isMine(p.owner)} onRename={(name) => act(() => client.models.CollectionPoint.update({ id: p.id, name }))} />
-                    <button type="button" onClick={() => setPosterFor(p)} className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-ice-deep hover:underline">
-                      <QrCode size={14} /> Poster
-                    </button>
-                    {isMine(p.owner) && <ConfirmDelete label="point" onConfirm={() => remove(() => client.models.CollectionPoint.delete({ id: p.id }))} />}
-                  </div>
-                  {here.length === 0 ? (
-                    <p className="mt-1 text-sm text-muted">{t('Nothing waiting.', 'कुछ नहीं रखा।')}</p>
-                  ) : (
-                    <ul className="mt-1.5 space-y-1.5">
-                      {here.map((b) => (
-                        <li key={b.id} className="flex items-center gap-3 text-sm">
-                          <span className="flex-1">{plural(b.quantity, b.kind, t)}</span>
-                          {b.status === 'CLAIMED' ? (
-                            <span className="text-muted">{b.claimedBy === me ? t('Yours', 'आपका') : t('Someone is on it', 'कोई ले जा रहा है')}</span>
-                          ) : (
-                            <>
-                              {isMine(b.owner) && (
-                                <button className="text-muted hover:text-stop" aria-label="Remove this donation" title="Remove this donation" onClick={() => remove(() => client.models.Bundle.delete({ id: b.id }))}>
-                                  <Trash2 size={14} />
-                                </button>
-                              )}
-                              <button className="font-semibold text-ice-deep underline underline-offset-2" onClick={() => claim(b.id)}>
-                                {t('Claim', 'ज़िम्मा लें')}
-                              </button>
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Section>
-
-      <Section title={t('Add', 'जोड़ें')}>
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ['bundle', t('Log a donation', 'दान दर्ज करें')],
-              ['need', t('Post a request', 'माँग भेजें')],
-              ['point', t('Collection point', 'संग्रह केंद्र')],
-              ['shelter', t('Shelter', 'रैन बसेरा')],
-            ] as const
-          ).map(([k, label]) => (
-            <Chip
-              key={k}
-              active={adding === k}
-              onClick={() => {
-                setPicked(null);
-                setAdding(adding === k ? null : k);
-              }}
-            >
-              <Plus size={14} /> {label}
-            </Chip>
-          ))}
-        </div>
-        <div className="mt-3">
-          {(adding === 'point' || adding === 'shelter') && (
-            <PlaceForm
-              kind={adding}
-              picked={picked}
-              onDone={() => {
-                setPicked(null);
-                setAdding(null);
-                void reload();
-              }}
-            />
-          )}
-          {adding === 'bundle' && <BundleForm points={points} onDone={() => (setAdding(null), void reload())} />}
-          {adding === 'need' && <NeedForm shelters={shelters} onDone={() => (setAdding(null), void reload())} />}
-        </div>
-      </Section>
       {posterFor && (
         <Poster
           point={posterFor}
-          needs={plainNeeds
-            .map((n) => ({ n, left: remainingNeed(n, plainBundles) }))
-            .filter((x) => x.left > 0)
-            .map((x) => `${plural(x.left, x.n.kind, t)} for ${shelterById.get(x.n.shelterId)?.name ?? 'a shelter'}`)}
+          needs={openAsks.slice(0, 5).map((a) => `${plural(a.left, a.kind)} for ${shelterById.get(a.shelterId)?.name ?? 'a shelter'}`)}
           onClose={() => setPosterFor(null)}
         />
       )}
@@ -469,284 +289,694 @@ export function ReliefPage(_: PageProps) {
   );
 }
 
-/** A place's name, renamable in place by whoever added it. */
-function PlaceName({ name, editable, onRename }: { name: string; editable: boolean; onRename: (name: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(name);
-  if (editing)
+interface Ctx {
+  here: { lat: number; lon: number; real: boolean };
+  hereState: 'idle' | 'asking' | 'found' | 'denied';
+  askHere: () => void;
+  shelters: AnyShelter[];
+  nearest: AnyShelter[];
+  shelterById: Map<string, AnyShelter>;
+  pointById: Map<string, Point>;
+  points: Point[];
+  asksAt: (id: string) => Ask[];
+  openAsks: Ask[];
+  lows: Record<string, Cold>;
+  routes: Record<string, Road>;
+  dist: (p: { lat: number; lon: number }) => number;
+  act: (fn: () => Promise<{ errors?: unknown }>) => Promise<boolean>;
+  claim: (id: string, needId?: string) => Promise<boolean>;
+  release: (id: string, delivered?: boolean) => Promise<boolean>;
+  isMine: (owner?: string | null) => boolean;
+  setPosterFor: (p: Point) => void;
+  helpline?: { tollFree: string; whatsapp: string; controlRoom: string[] };
+  updated: string | null;
+}
+
+/** Where distances are measured from, with a button to use your location. */
+function WhereFrom({ ctx }: { ctx: Ctx }) {
+  if (ctx.here.real)
     return (
-      <form
-        className="reveal flex min-w-0 flex-1 gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setEditing(false);
-          if (value.trim() && value !== name) onRename(value.trim());
-        }}
-      >
-        <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="min-h-9 py-1" aria-label="Name" />
-        <Button type="submit" className="min-h-9 px-3 text-sm">
-          Save
-        </Button>
-      </form>
+      <p className="flex items-center gap-1.5 text-sm text-muted">
+        <LocateFixed size={14} className="text-ice" /> Nearest to you first
+      </p>
     );
   return (
-    <span className="flex min-w-0 items-center gap-1.5 font-semibold">
-      <span className="min-w-0">{name}</span>
-      {editable && (
-        <button type="button" onClick={() => (setValue(name), setEditing(true))} className="rounded p-1 text-muted hover:bg-frost hover:text-ink" aria-label={`Rename ${name}`}>
-          <Pencil size={13} />
-        </button>
-      )}
-    </span>
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
+      Distances are from Connaught Place.
+      <button type="button" onClick={ctx.askHere} className="inline-flex items-center gap-1 font-medium text-ice-deep hover:underline">
+        <LocateFixed size={14} /> {ctx.hereState === 'asking' ? 'Finding you…' : ctx.hereState === 'denied' ? 'Location is blocked' : 'Use my location'}
+      </button>
+    </p>
   );
 }
 
-function ConfirmDelete({ label, onConfirm }: { label: string; onConfirm: () => void }) {
-  const [asking, setAsking] = useState(false);
-  return asking ? (
-    <span className="reveal inline-flex items-center gap-2 text-sm">
-      Delete this {label}?
-      <button type="button" className="font-semibold text-stop hover:underline" onClick={onConfirm}>
-        Delete
-      </button>
-      <button type="button" className="text-muted hover:underline" onClick={() => setAsking(false)}>
-        Keep
-      </button>
-    </span>
-  ) : (
-    <button type="button" onClick={() => setAsking(true)} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-stop">
-      <Trash2 size={14} /> Delete
-    </button>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function HelplineBar({ ctx }: { ctx: Ctx }) {
+  const h = ctx.helpline;
   return (
-    <section className="mt-7">
-      <h2 className="mb-3 text-lg font-semibold">{title}</h2>
-      {children}
+    <div className="flex items-start gap-3 rounded-2xl bg-ink p-3.5 text-paper">
+      <Phone size={18} className="mt-0.5 shrink-0 text-sodium" />
+      <div className="min-w-0 text-sm">
+        <p>
+          <b>Someone sleeping out in the cold?</b> Call the government shelter helpline and a rescue team takes them to a shelter.
+        </p>
+        <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          <a href={tel(h?.tollFree ?? HELPLINE)} className="font-semibold text-white underline underline-offset-2">
+            Call {h?.tollFree ?? HELPLINE}, free, day and night
+          </a>
+          {h?.whatsapp && (
+            <a href={`https://wa.me/91${h.whatsapp}`} target="_blank" rel="noreferrer" className="text-white/85 underline underline-offset-2">
+              WhatsApp {h.whatsapp}
+            </a>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Home({ ctx, go, onPick, mine }: { ctx: Ctx; go: (m: Mode) => void; onPick: (id: string) => void; mine: number }) {
+  const choices: { m: Mode; Icon: typeof HandHeart; title: string; sub: string }[] = [
+    { m: 'give', Icon: HandHeart, title: 'Give warm clothes', sub: 'Drop blankets or jackets at a shelter or a drive near you' },
+    { m: 'deliver', Icon: Truck, title: 'Deliver a load', sub: mine ? `You have ${mine} pickup${mine > 1 ? 's' : ''} on the go` : 'Carry donations to the shelters that asked' },
+    { m: 'bed', Icon: BedDouble, title: 'Find a warm bed', sub: 'The nearest night shelter with space tonight' },
+  ];
+  const asks = [...ctx.openAsks].sort((a, b) => (ctx.lows[a.shelterId]?.low ?? 99) - (ctx.lows[b.shelterId]?.low ?? 99));
+  return (
+    <div>
+      <h1 className="board text-3xl">Blanket Run</h1>
+      <p className="mt-1.5 text-base text-muted">Get warm clothes to the night shelters that need them, or find a bed for someone out in the cold.</p>
+
+      <div className="mt-5 space-y-2.5">
+        {choices.map(({ m, Icon, title, sub }) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => go(m)}
+            className="group flex w-full items-center gap-3.5 rounded-2xl border border-white bg-card p-4 text-left shadow-[0_12px_30px_-20px_rgb(27_79_163/0.55)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-18px_rgb(27_79_163/0.6)]"
+          >
+            <span className="btn-ice grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white">
+              <Icon size={21} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="board block text-2xl text-ink">{title}</span>
+              <span className="block text-sm text-muted">{sub}</span>
+            </span>
+            <ChevronRight size={20} className="shrink-0 text-ice transition-transform group-hover:translate-x-0.5" />
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-4">
+        <HelplineBar ctx={ctx} />
+      </div>
+
+      <section className="mt-7">
+        <h2 className="mb-3 text-lg font-semibold">Asking right now</h2>
+        {asks.length === 0 ? (
+          <Empty>No shelter has posted a request yet. If you run or volunteer at one, post what it's short of below.</Empty>
+        ) : (
+          <div className="space-y-2">
+            {asks.slice(0, 8).map((a) => {
+              const s = ctx.shelterById.get(a.shelterId)!;
+              return (
+                <PlaceRow
+                  key={a.id}
+                  title={s.name}
+                  sub={`${plural(a.left, a.kind)} still needed, ${km(ctx.dist(s))} away`}
+                  badges={<ColdPill cold={ctx.lows[s.id]} />}
+                  onClick={() => onPick(s.id)}
+                  right={<ChevronRight size={18} className="mt-1 shrink-0 text-muted" />}
+                />
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-7 grid gap-2 sm:grid-cols-2">
+        <button type="button" onClick={() => go('ask')} className="flex items-start gap-3 rounded-2xl border border-dashed border-fog/70 bg-white/60 p-3.5 text-left transition-colors hover:border-ice">
+          <Megaphone size={18} className="mt-0.5 shrink-0 text-ice" />
+          <span>
+            <span className="block font-semibold">Post what a shelter needs</span>
+            <span className="block text-sm text-muted">For shelter staff and volunteers</span>
+          </span>
+        </button>
+        <button type="button" onClick={() => go('point')} className="flex items-start gap-3 rounded-2xl border border-dashed border-fog/70 bg-white/60 p-3.5 text-left transition-colors hover:border-ice">
+          <MapPin size={18} className="mt-0.5 shrink-0 text-ice" />
+          <span>
+            <span className="block font-semibold">Start a collection drive</span>
+            <span className="block text-sm text-muted">A spot where people can leave clothes</span>
+          </span>
+        </button>
+      </section>
+
+      {ctx.points.length > 0 && (
+        <section className="mt-7">
+          <h2 className="mb-3 text-lg font-semibold">Collection drives</h2>
+          <div className="space-y-2">
+            {[...ctx.points]
+              .sort((a, b) => ctx.dist(a) - ctx.dist(b))
+              .map((p) => (
+                <PlaceRow key={p.id} title={p.name} sub={`${km(ctx.dist(p))} away`} onClick={() => onPick(p.id)} right={<ChevronRight size={18} className="mt-1 shrink-0 text-muted" />} />
+              ))}
+          </div>
+        </section>
+      )}
+
+      <p className="mt-7 text-xs text-muted">
+        Night shelters, beds and the agencies running them come from the Delhi Urban Shelter Improvement Board's public{' '}
+        <a className="underline" href="https://www.delhishelterboard.in/occupancy-report/" target="_blank" rel="noreferrer">
+          occupancy report
+        </a>
+        {ctx.updated ? `, ${ctx.updated}` : ''}. Requests and drives are posted by people using Snowbear.
+      </p>
+    </div>
+  );
+}
+
+function Li({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ice text-xs font-semibold text-white">{n}</span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+}
+
+function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="mt-5">
+      <h3 className="font-semibold">{title}</h3>
+      {note && <p className="text-sm text-muted">{note}</p>}
+      <div className="mt-2 space-y-2">{children}</div>
     </section>
   );
 }
 
-/** Delivered, on the way, and still missing, as one bar. */
-function NeedBar({
-  need,
-  bundles,
-  editable,
-  onChange,
-  onRemove,
-}: {
-  need: PlainNeed;
-  bundles: PlainBundle[];
-  editable?: boolean;
-  onChange?: (quantity: number) => void;
-  onRemove?: () => void;
-}) {
-  const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [qty, setQty] = useState(String(need.quantity));
-  const remaining = remainingNeed(need, bundles);
-  const onWay = Math.max(0, need.quantity - need.fulfilled - remaining);
-  const pct = (n: number) => `${(Math.min(n, need.quantity) / need.quantity) * 100}%`;
-  return (
-    <div className="mt-2">
-      <div className="flex items-baseline justify-between text-sm">
-        {editing ? (
-          <form
-            className="reveal flex items-center gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setEditing(false);
-              const n = Math.max(1, Math.round(Number(qty)));
-              if (n !== need.quantity) onChange?.(n);
-            }}
-          >
-            <Input autoFocus type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className="min-h-8 w-20 py-0.5" aria-label="How many are needed" />
-            <span className="text-muted">{need.kind === 'socks' ? 'pairs of socks' : `${need.kind}s`}</span>
-            <button type="submit" className="font-semibold text-ice-deep">
-              Save
-            </button>
-            <button type="button" className="text-stop" onClick={onRemove}>
-              Remove
-            </button>
-          </form>
-        ) : (
-          <span className="flex items-center gap-1">
-            {plural(need.quantity, need.kind, t)} asked
-            {editable && (
-              <button type="button" onClick={() => (setQty(String(need.quantity)), setEditing(true))} className="rounded p-1 text-muted hover:bg-frost hover:text-ink" aria-label="Change this request">
-                <Pencil size={12} />
-              </button>
-            )}
-          </span>
+const linkButton = 'inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-ice';
+
+// ---------- Give: what, where, hand over ----------
+
+function GiveFlow({ ctx, choice, setChoice, onDone }: { ctx: Ctx; choice: string | null; setChoice: (id: string | null) => void; onDone: () => void }) {
+  const [step, setStep] = useState(1);
+  const [kind, setKind] = useState<ItemKind>('blanket');
+  const [qty, setQty] = useState(10);
+  const [busy, setBusy] = useState(false);
+
+  // Choosing a place on the map moves you on to handing over.
+  useEffect(() => {
+    if (choice && step === 2) setStep(3);
+  }, [choice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const asking = ctx.openAsks.filter((a) => a.kind === kind);
+  const askingShelters = [...new Set(asking.map((a) => a.shelterId))]
+    .map((id) => ctx.shelterById.get(id)!)
+    .sort((a, b) => ctx.dist(a) - ctx.dist(b));
+  const near = ctx.nearest.filter((s) => !askingShelters.includes(s)).slice(0, 5);
+  const drives = [...ctx.points].sort((a, b) => ctx.dist(a) - ctx.dist(b)).slice(0, 4);
+
+  const shelter = choice ? ctx.shelterById.get(choice) : undefined;
+  const point = choice ? ctx.pointById.get(choice) : undefined;
+  const place = shelter ?? point;
+
+  const handOver = async () => {
+    setBusy(true);
+    const need = shelter ? ctx.asksAt(shelter.id).find((a) => a.kind === kind) : undefined;
+    const ok = await ctx.act(() =>
+      client.models.Bundle.create(
+        shelter ? { pointId: shelter.id, kind, quantity: qty, status: 'DELIVERED', needId: need?.id ?? null } : { pointId: point!.id, kind, quantity: qty, status: 'AVAILABLE' },
+      ),
+    );
+    setBusy(false);
+    if (ok) setStep(4);
+  };
+
+  if (step === 1)
+    return (
+      <div>
+        <Steps at={1} of={3} title="What are you giving?" onBack={onDone} />
+        <KindPicker value={kind} onChange={setKind} />
+        <div className="mt-4">
+          <Quantity value={qty} onChange={setQty} kind={kind} />
+        </div>
+        <p className="mt-3 text-sm text-muted">Clean and in good condition, please. Government shelters also take mattresses and durries.</p>
+        <Button className="mt-5 w-full" onClick={() => setStep(choice ? 3 : 2)}>
+          {choice && place ? `Next: take them to ${place.name}` : 'Next: where to take them'}
+        </Button>
+      </div>
+    );
+
+  if (step === 2 || !place)
+    return (
+      <div>
+        <Steps at={2} of={3} title="Where to take them?" onBack={() => setStep(1)} />
+        <WhereFrom ctx={ctx} />
+        {askingShelters.length > 0 && (
+          <Group title={`Asking for ${KIND_LABEL[kind].toLowerCase()}`}>
+            {askingShelters.map((s) => (
+              <PlaceRow
+                key={s.id}
+                title={s.name}
+                sub={`${km(ctx.dist(s))} away`}
+                badges={
+                  <>
+                    <Pill tone="stop">{plural(asking.filter((a) => a.shelterId === s.id).reduce((n, a) => n + a.left, 0), kind)} needed</Pill>
+                    <ColdPill cold={ctx.lows[s.id]} />
+                  </>
+                }
+                onClick={() => setChoice(s.id)}
+              />
+            ))}
+          </Group>
         )}
-        <span className={cx('tabular-nums', remaining > 0 ? 'font-semibold text-stop' : 'text-go')}>
-          {remaining > 0
-            ? t(`${remaining} still needed`, `${remaining} और चाहिए`)
-            : need.fulfilled >= need.quantity
-              ? t('Delivered', 'पहुँच गए')
-              : t('Covered', 'इंतज़ाम हो गया')}
-        </span>
+        <Group title="Nearest government night shelters" note="Every DUSIB shelter takes donations: you hand them to the caretaker.">
+          {near.map((s) => (
+            <PlaceRow
+              key={s.id}
+              title={s.name}
+              sub={`${km(ctx.dist(s))} away${s.official ? `, ${typeLabel(s.official.type).toLowerCase()}` : ''}`}
+              badges={<ColdPill cold={ctx.lows[s.id]} />}
+              onClick={() => setChoice(s.id)}
+            />
+          ))}
+        </Group>
+        {drives.length > 0 && (
+          <Group title="Collection drives" note="Leave clothes here and a volunteer takes them on.">
+            {drives.map((p) => (
+              <PlaceRow key={p.id} title={p.name} sub={`${km(ctx.dist(p))} away`} onClick={() => setChoice(p.id)} />
+            ))}
+          </Group>
+        )}
       </div>
-      <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-line">
-        <div style={{ width: pct(need.fulfilled), background: SIGNAL.safe }} />
-        <div style={{ width: pct(onWay), background: SIGNAL.tight }} />
+    );
+
+  if (step === 3) {
+    const road = ctx.routes[`you-${choice}`];
+    const phone = shelter?.official?.agencyPhone;
+    return (
+      <div>
+        <Steps at={3} of={3} title="Hand them over" onBack={() => (setChoice(null), setStep(2))} />
+        <div className="rounded-2xl bg-frost/60 p-3.5 text-base">
+          Take <b>{plural(qty, kind)}</b> to <b>{place.name}</b>.{' '}
+          <button type="button" className="text-sm font-medium text-ice-deep underline" onClick={() => setStep(1)}>
+            Change
+          </button>
+        </div>
+        <ol className="mt-4 space-y-3 text-base">
+          <Li n={1}>
+            Go there: {road ? `about ${road.min} min by road, ${km(road.km)}.` : `${km(ctx.dist(place))} away.`}{' '}
+            <a className="font-medium text-ice-deep underline" href={directionsTo(place, ctx.here.real ? ctx.here : undefined)} target="_blank" rel="noreferrer">
+              Directions
+            </a>
+          </Li>
+          {phone && (
+            <Li n={2}>
+              Call ahead if you like. {shelter?.official?.agency} runs it:{' '}
+              <a className="font-semibold text-ice-deep underline" href={tel(phone)}>
+                {phone}
+              </a>
+            </Li>
+          )}
+          {point?.contact && (
+            <Li n={2}>
+              Call the organiser if you like:{' '}
+              <a className="font-semibold text-ice-deep underline" href={tel(point.contact)}>
+                {point.contact}
+              </a>
+            </Li>
+          )}
+          <Li n={phone || point?.contact ? 3 : 2}>
+            {shelter
+              ? 'Hand them to the caretaker and ask for a donation slip. That is how DUSIB records every donation.'
+              : 'Leave them with the drive’s organiser. Volunteers carry them on to the shelters that asked.'}
+          </Li>
+        </ol>
+        {shelter && ctx.asksAt(shelter.id).length > 0 && <p className="mt-3 text-sm text-muted">This shelter is asking for {ctx.asksAt(shelter.id).map((a) => plural(a.left, a.kind)).join(', ')}.</p>}
+        <Button className="mt-5 w-full" disabled={busy} onClick={handOver}>
+          <CheckCircle2 size={17} /> {busy ? 'Saving…' : "I've handed them over"}
+        </Button>
+        <p className="mt-2 text-center text-xs text-muted">Press this once they're handed over, so nobody brings the same again.</p>
       </div>
-      {(need.fulfilled > 0 || onWay > 0) && (
-        <p className="mt-1 text-xs text-muted">
-          {need.fulfilled > 0 && t(`${need.fulfilled} delivered`, `${need.fulfilled} पहुँचे`)}
-          {need.fulfilled > 0 && onWay > 0 && ', '}
-          {onWay > 0 && t(`${onWay} on the way`, `${onWay} रास्ते में`)}
-        </p>
-      )}
+    );
+  }
+
+  return (
+    <div className="reveal py-4 text-center">
+      <CheckCircle2 size={44} className="mx-auto text-go" />
+      <h2 className="board mt-3 text-3xl">Thank you</h2>
+      <p className="mt-2 text-base text-muted">
+        {plural(qty, kind)} for {place.name}. {shelter ? 'Someone will sleep warmer tonight.' : 'A volunteer will carry them on.'}
+      </p>
+      <div className="mt-5 flex justify-center gap-2">
+        <Button variant="ghost" onClick={() => (setChoice(null), setStep(1))}>
+          Give more
+        </Button>
+        <Button onClick={onDone}>Done</Button>
+      </div>
     </div>
   );
 }
 
-function FormBox({ title, onClose, children, onSubmit }: { title: string; onClose?: () => void; children: React.ReactNode; onSubmit: (e: FormEvent) => void }) {
-  const t = useT();
+// ---------- Deliver: take a pickup, drive it, mark it delivered ----------
+
+function DeliverFlow({
+  ctx,
+  suggestions,
+  mine,
+  needs,
+  bundles,
+  onBack,
+}: {
+  ctx: Ctx;
+  suggestions: ReturnType<typeof suggestPickups>;
+  mine: Bundle[];
+  needs: Need[];
+  bundles: Bundle[];
+  onBack: () => void;
+}) {
+  const ends = (b: Bundle | undefined, needId?: string | null) => {
+    const need = needs.find((n) => n.id === needId);
+    return { from: b ? ctx.pointById.get(b.pointId) : undefined, to: need ? ctx.shelterById.get(need.shelterId) : undefined };
+  };
+  const start = (s: { bundleId: string }) => ctx.pointById.get(bundles.find((x) => x.id === s.bundleId)?.pointId ?? '');
+  const sorted = [...suggestions].sort((a, b) => {
+    const pa = start(a);
+    const pb = start(b);
+    return (pa ? ctx.dist(pa) : 99) - (pb ? ctx.dist(pb) : 99);
+  });
   return (
-    <form onSubmit={onSubmit} className="space-y-3 rounded-2xl border border-line bg-card p-4">
-      <div className="flex items-center justify-between">
-        <h3 className="board text-2xl">{title}</h3>
-        {onClose && (
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-muted hover:text-ink" aria-label={t('Close', 'बंद करें')}>
-            <X size={18} />
+    <div>
+      <Steps at={mine.length ? 2 : 1} of={2} title={mine.length ? 'Your pickups' : 'Pick up a load'} onBack={onBack} />
+      {mine.map((b) => {
+        const { from, to } = ends(b, b.needId);
+        const road = ctx.routes[`m-${b.id}`];
+        return (
+          <div key={b.id} className="reveal mb-3 rounded-2xl border border-ice/40 bg-card p-4 shadow-[0_10px_30px_-20px_rgb(27_79_163/0.5)]">
+            <p className="text-lg font-semibold">{plural(b.quantity, b.kind)}</p>
+            <ol className="mt-2 space-y-2 text-sm">
+              <Li n={1}>
+                Collect from <b>{from?.name}</b>
+                {from?.contact && (
+                  <>
+                    {', '}
+                    <a className="font-medium text-ice-deep underline" href={tel(from.contact)}>
+                      {from.contact}
+                    </a>
+                  </>
+                )}
+                .
+              </Li>
+              <Li n={2}>
+                Drive to <b>{to?.name}</b>
+                {road ? `, ${km(road.km)}, about ${road.min} min.` : '.'}
+                {to?.official?.agencyPhone && (
+                  <>
+                    {' '}
+                    Run by {to.official.agency}:{' '}
+                    <a className="font-medium text-ice-deep underline" href={tel(to.official.agencyPhone)}>
+                      {to.official.agencyPhone}
+                    </a>
+                  </>
+                )}
+              </Li>
+              <Li n={3}>Hand them to the caretaker, ask for a donation slip, then mark it delivered.</Li>
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button onClick={() => ctx.release(b.id, true)}>
+                <CheckCircle2 size={16} /> Delivered
+              </Button>
+              {from && to && (
+                <a href={`https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lon}&destination=${to.lat},${to.lon}`} target="_blank" rel="noreferrer" className={linkButton}>
+                  <Navigation size={16} /> Directions
+                </a>
+              )}
+              <Button variant="quiet" onClick={() => ctx.release(b.id)}>
+                <Undo2 size={16} /> Give it back
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+
+      <Group title={mine.length ? 'More pickups that would help' : 'Pickups that would help'} note="Each covers a shelter's request with clothes waiting at a drive. Nearest first.">
+        {sorted.length === 0 ? (
+          <Empty>Nothing to carry right now: every request is covered, or nothing matching is waiting yet. Check back later, or give clothes yourself.</Empty>
+        ) : (
+          sorted.map((s) => {
+            const road = ctx.routes[`s-${s.bundleId}`];
+            const { to } = ends(
+              bundles.find((x) => x.id === s.bundleId),
+              s.needId,
+            );
+            return (
+              <div key={s.bundleId} className="flex items-center gap-3 rounded-2xl border border-line bg-card p-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{plural(s.quantity, s.kind)}</p>
+                  <p className="text-sm text-muted">
+                    {s.pointName} to {s.shelterName}, {road ? `${km(road.km)}, about ${road.min} min` : km(s.distanceKm)}
+                  </p>
+                  {to && ctx.lows[to.id] && (
+                    <div className="mt-1.5">
+                      <ColdPill cold={ctx.lows[to.id]} />
+                    </div>
+                  )}
+                </div>
+                <Button onClick={() => ctx.claim(s.bundleId, s.needId)}>I'll take it</Button>
+              </div>
+            );
+          })
+        )}
+      </Group>
+    </div>
+  );
+}
+
+// ---------- Find a bed ----------
+
+function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => void; onBack: () => void }) {
+  const [who, setWho] = useState<'all' | 'women' | 'families'>('all');
+  const list = ctx.nearest
+    .filter((s) => s.official && (freeBeds(s.official) ?? 0) > 0)
+    .filter((s) => who === 'all' || whoFor(s.official!.purpose, s.name) === who)
+    .slice(0, 12);
+  return (
+    <div>
+      <Steps at={1} of={1} title="Find a warm bed" onBack={onBack} />
+      <HelplineBar ctx={ctx} />
+      <div className="mt-4">
+        <WhereFrom ctx={ctx} />
+      </div>
+      <div className="chip-row mt-3 flex gap-2 overflow-x-auto">
+        {(
+          [
+            ['all', 'Anyone'],
+            ['women', WHO_LABEL.women],
+            ['families', WHO_LABEL.families],
+          ] as const
+        ).map(([k, label]) => (
+          <Chip key={k} active={who === k} onClick={() => setWho(k)}>
+            {label}
+          </Chip>
+        ))}
+      </div>
+      <div className="mt-3 space-y-2">
+        {list.length === 0 && <Empty>No shelter of this kind reported free beds last night. Call {ctx.helpline?.tollFree ?? HELPLINE}; they place people every night.</Empty>}
+        {list.map((s) => {
+          const o = s.official!;
+          const free = freeBeds(o)!;
+          const kind = whoFor(o.purpose, o.name);
+          return (
+            <PlaceRow
+              key={s.id}
+              title={s.name}
+              sub={`${km(ctx.dist(s))} away, ${typeLabel(o.type).toLowerCase()}`}
+              badges={
+                <>
+                  <Pill tone={free >= 10 ? 'go' : 'sodium'}>
+                    <BedDouble size={12} /> about {free} free
+                  </Pill>
+                  {kind !== 'general' && <Pill>{WHO_LABEL[kind]}</Pill>}
+                  <ColdPill cold={ctx.lows[s.id]} />
+                </>
+              }
+              onClick={() => onPick(s.id)}
+              right={
+                o.agencyPhone ? (
+                  <a
+                    href={tel(o.agencyPhone)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-frost text-ice-deep transition-colors hover:bg-ice hover:text-white"
+                    aria-label={`Call ${o.agency ?? 'the shelter'}`}
+                  >
+                    <Phone size={17} />
+                  </a>
+                ) : undefined
+              }
+            />
+          );
+        })}
+      </div>
+      <p className="mt-4 text-xs text-muted">Free beds are worked out from last night's count{ctx.updated ? ` in the report of ${ctx.updated}` : ''}. Call ahead to be sure.</p>
+    </div>
+  );
+}
+
+// ---------- Ask: a shelter posts what it needs ----------
+
+function AskFlow({ ctx, choice, setChoice, onDone }: { ctx: Ctx; choice: string | null; setChoice: (id: string | null) => void; onDone: () => void }) {
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<ItemKind>('blanket');
+  const [qty, setQty] = useState(20);
+  const [done, setDone] = useState(false);
+  const shelter = choice ? ctx.shelterById.get(choice) : undefined;
+
+  if (done && shelter)
+    return (
+      <div className="reveal py-4 text-center">
+        <CheckCircle2 size={44} className="mx-auto text-go" />
+        <h2 className="board mt-3 text-3xl">Request posted</h2>
+        <p className="mt-2 text-base text-muted">
+          {shelter.name} now shows as asking for {plural(qty, kind)}. Donors and drivers nearby will see it.
+        </p>
+        <div className="mt-5 flex justify-center gap-2">
+          <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${shelter.name} night shelter needs ${plural(qty, kind)}. Can you help?`)}`} className={linkButton}>
+            Share on WhatsApp
+          </a>
+          <Button onClick={onDone}>Done</Button>
+        </div>
+      </div>
+    );
+
+  if (!shelter) {
+    const q = query.trim().toLowerCase();
+    const list = (q ? ctx.shelters.filter((s) => `${s.name} ${s.official?.code ?? ''} ${s.official?.district ?? ''}`.toLowerCase().includes(q)) : ctx.nearest).slice(0, 8);
+    return (
+      <div>
+        <Steps at={1} of={2} title="Which shelter?" onBack={onDone} />
+        <label className="relative block">
+          <span className="sr-only">Search shelters</span>
+          <Search size={17} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, area or DUSIB number" className="pl-9" />
+        </label>
+        <p className="mt-2 text-sm text-muted">{q ? (list.length ? 'Or tap it on the map.' : 'No match. Try another word, or tap it on the map.') : 'Nearest first. Or tap it on the map.'}</p>
+        <div className="mt-3 space-y-2">
+          {list.map((s) => (
+            <PlaceRow key={s.id} title={s.name} sub={`${s.official ? `DUSIB no. ${s.official.code}, ` : ''}${km(ctx.dist(s))} away`} onClick={() => setChoice(s.id)} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const post = async () => {
+    const ok = await ctx.act(() => client.models.Need.create({ shelterId: shelter.id, kind, quantity: qty, fulfilled: 0 }));
+    if (ok) setDone(true);
+  };
+  return (
+    <div>
+      <Steps at={2} of={2} title="What is it short of?" onBack={() => setChoice(null)} />
+      <p className="mb-4 rounded-2xl bg-frost/60 p-3 text-base">
+        For <b>{shelter.name}</b>
+        {shelter.official && <span className="text-muted">, DUSIB no. {shelter.official.code}</span>}
+      </p>
+      <KindPicker value={kind} onChange={setKind} />
+      <div className="mt-4">
+        <Quantity value={qty} onChange={setQty} kind={kind} />
+      </div>
+      {ctx.asksAt(shelter.id).length > 0 && <p className="mt-3 text-sm text-muted">Already asking for {ctx.asksAt(shelter.id).map((a) => plural(a.left, a.kind)).join(', ')}.</p>}
+      <Button className="mt-5 w-full" onClick={post}>
+        Post request
+      </Button>
+    </div>
+  );
+}
+
+// ---------- Start a collection drive ----------
+
+function PointFlow({ ctx, picked, setPicked, onDone }: { ctx: Ctx; picked: { lat: number; lon: number } | null; setPicked: (p: { lat: number; lon: number }) => void; onDone: () => void }) {
+  const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!picked) return;
+    const ok = await ctx.act(() => client.models.CollectionPoint.create({ name: name.trim(), lat: picked.lat, lon: picked.lon, contact: contact.trim() || null }));
+    if (ok) onDone();
+  };
+  return (
+    <form onSubmit={save}>
+      <Steps at={1} of={1} title="Start a collection drive" onBack={onDone} />
+      <p className="text-base text-muted">A place where neighbours can leave warm clothes: a society gate, a gurudwara, a school. Volunteers pick up from here.</p>
+      <div className="mt-4 rounded-2xl bg-frost/60 p-3.5 text-sm">
+        <p className="flex items-center gap-1.5 font-medium">
+          <MapPin size={15} className="text-ice" /> Drag the blue pin on the map to the exact spot.
+        </p>
+        <p className="mt-1 text-muted tabular-nums">{picked ? `${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}` : 'Tap the map to drop the pin.'}</p>
+        {ctx.here.real ? (
+          <button type="button" onClick={() => setPicked({ lat: ctx.here.lat, lon: ctx.here.lon })} className="mt-1.5 inline-flex items-center gap-1 font-medium text-ice-deep hover:underline">
+            <LocateFixed size={14} /> Put it where I am
+          </button>
+        ) : (
+          <button type="button" onClick={ctx.askHere} className="mt-1.5 inline-flex items-center gap-1 font-medium text-ice-deep hover:underline">
+            <LocateFixed size={14} /> Use my location
           </button>
         )}
       </div>
-      {children}
+      <div className="mt-4 space-y-3">
+        <Field label="Name">
+          <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Gate 2, Sunrise Apartments, Dwarka" />
+        </Field>
+        <Field label="Phone for drivers (optional)" hint="Shown to volunteers who come to collect.">
+          <Input value={contact} onChange={(e) => setContact(e.target.value)} inputMode="tel" placeholder="98xxxxxxxx" />
+        </Field>
+      </div>
+      <Button type="submit" className="mt-5 w-full" disabled={!picked || !name.trim()}>
+        Save drive
+      </Button>
     </form>
   );
 }
 
-function PlaceForm({ kind, picked, onDone }: { kind: 'point' | 'shelter'; picked: { lat: number; lon: number } | null; onDone: () => void }) {
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const t = useT();
-  const label = kind === 'point' ? t('collection point', 'संग्रह केंद्र') : t('shelter', 'रैन बसेरा');
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!picked) return setError(t('Tap the map to place it first.', 'पहले मैप पर टैप करके जगह चुनें।'));
-    const input = { name, lat: picked.lat, lon: picked.lon };
-    const { errors } = kind === 'point' ? await client.models.CollectionPoint.create(input) : await client.models.Shelter.create(input);
-    setError(errors ? errorText(errors) : null);
-    if (!errors) onDone();
-  };
-
+function PointDetail({ point, ctx, onBack }: { point: Point; ctx: Ctx; onBack: () => void }) {
+  const [asking, setAsking] = useState(false);
   return (
-    <FormBox title={t(`New ${label}`, `नया ${label}`)} onSubmit={submit}>
-      <p className="text-sm text-muted">
-        {picked
-          ? t(`Placed at ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}`, `यहाँ रखा: ${picked.lat.toFixed(4)}, ${picked.lon.toFixed(4)}`)
-          : t('Tap the map where it is.', 'मैप पर वहाँ टैप करें जहाँ यह है।')}
+    <div>
+      <button type="button" onClick={onBack} className="-ml-1.5 mb-2 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-muted hover:bg-frost hover:text-ink">
+        <ArrowLeft size={16} /> Back
+      </button>
+      <p className="flex items-center gap-1.5 text-sm text-muted">
+        <MapPin size={15} className="text-ice" /> Collection drive
       </p>
-      <Field label={t('Name', 'नाम')}>
-        <Input
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={
-            kind === 'point' ? t('Community hall, Lajpat Nagar', 'सामुदायिक भवन, लाजपत नगर') : t('Night shelter, Sarai Kale Khan', 'रैन बसेरा, सराय काले खां')
-          }
-        />
-      </Field>
-      <ErrorNote message={error} />
-      <Button type="submit" className="w-full">
-        {t(`Save ${label}`, `${label} सेव करें`)}
-      </Button>
-    </FormBox>
-  );
-}
-
-function KindAndQty({ kind, qty, setKind, setQty }: { kind: ItemKind; qty: string; setKind: (k: ItemKind) => void; setQty: (q: string) => void }) {
-  const t = useT();
-  return (
-    <div className="grid grid-cols-2 gap-2.5">
-      <Field label={t('What', 'क्या')}>
-        <Select value={kind} onChange={(e) => setKind(e.target.value as ItemKind)}>
-          {KINDS.map((k) => (
-            <option key={k} value={k}>
-              {t(k[0].toUpperCase() + k.slice(1), KIND_HI[k])}
-            </option>
+      <h2 className="board mt-1 text-3xl">{point.name}</h2>
+      <p className="mt-1 text-sm text-muted">{km(ctx.dist(point))} away</p>
+      {point.contact && (
+        <a href={tel(point.contact)} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-white px-3.5 font-semibold text-ice-deep hover:border-ice">
+          <Phone size={16} /> {point.contact}
+        </a>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <a href={directionsTo(point, ctx.here.real ? ctx.here : undefined)} target="_blank" rel="noreferrer" className={linkButton}>
+          <Navigation size={16} /> Directions
+        </a>
+        <Button variant="ghost" onClick={() => ctx.setPosterFor(point)}>
+          <QrCode size={16} /> Poster
+        </Button>
+        {ctx.isMine(point.owner) &&
+          (asking ? (
+            <span className="reveal inline-flex items-center gap-2 text-sm">
+              Delete this drive?
+              <button type="button" className="font-semibold text-stop hover:underline" onClick={() => void ctx.act(() => client.models.CollectionPoint.delete({ id: point.id })).then(onBack)}>
+                Delete
+              </button>
+              <button type="button" className="text-muted hover:underline" onClick={() => setAsking(false)}>
+                Keep
+              </button>
+            </span>
+          ) : (
+            <Button variant="quiet" onClick={() => setAsking(true)}>
+              Delete
+            </Button>
           ))}
-        </Select>
-      </Field>
-      <Field label={t('How many', 'कितने')}>
-        <Input required type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} />
-      </Field>
+      </div>
     </div>
-  );
-}
-
-function BundleForm({ points, onDone }: { points: Point[]; onDone: () => void }) {
-  const [pointId, setPointId] = useState(points[0]?.id ?? '');
-  const [kind, setKind] = useState<ItemKind>('blanket');
-  const [qty, setQty] = useState('10');
-  const [error, setError] = useState<string | null>(null);
-  const t = useT();
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const { errors } = await client.models.Bundle.create({ pointId, kind, quantity: Number(qty), status: 'AVAILABLE' });
-    setError(errors ? errorText(errors) : null);
-    if (!errors) onDone();
-  };
-
-  return (
-    <FormBox title={t('Log a donation', 'दान दर्ज करें')} onSubmit={submit}>
-      <Field label={t('Dropped at', 'कहाँ रखा')}>
-        <Select required value={pointId} onChange={(e) => setPointId(e.target.value)}>
-          <option value="">{t('Choose a collection point', 'संग्रह केंद्र चुनें')}</option>
-          {points.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <KindAndQty kind={kind} qty={qty} setKind={setKind} setQty={setQty} />
-      <ErrorNote message={error} />
-      <Button type="submit" className="w-full">
-        {t('Log donation', 'दान दर्ज करें')}
-      </Button>
-    </FormBox>
-  );
-}
-
-function NeedForm({ shelters, onDone }: { shelters: Shelter[]; onDone: () => void }) {
-  const [shelterId, setShelterId] = useState(shelters[0]?.id ?? '');
-  const [kind, setKind] = useState<ItemKind>('blanket');
-  const [qty, setQty] = useState('20');
-  const [error, setError] = useState<string | null>(null);
-  const t = useT();
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const { errors } = await client.models.Need.create({ shelterId, kind, quantity: Number(qty), fulfilled: 0 });
-    setError(errors ? errorText(errors) : null);
-    if (!errors) onDone();
-  };
-
-  return (
-    <FormBox title={t('Post a request', 'माँग भेजें')} onSubmit={submit}>
-      <Field label={t('Shelter', 'रैन बसेरा')}>
-        <Select required value={shelterId} onChange={(e) => setShelterId(e.target.value)}>
-          <option value="">{t('Choose a shelter', 'रैन बसेरा चुनें')}</option>
-          {shelters.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <KindAndQty kind={kind} qty={qty} setKind={setKind} setQty={setQty} />
-      <ErrorNote message={error} />
-      <Button type="submit" className="w-full">
-        {t('Post request', 'माँग भेजें')}
-      </Button>
-    </FormBox>
   );
 }
