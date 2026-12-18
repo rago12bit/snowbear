@@ -13,6 +13,10 @@ export function PolarScene({ className }: { className?: string }) {
           <stop offset="0" stopColor="#ffffff" />
           <stop offset="1" stopColor="#d6e8f7" />
         </linearGradient>
+        <linearGradient id="ps-snow" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#eaf3fb" />
+        </linearGradient>
         <linearGradient id="ps-sea" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#8fc3ec" />
           <stop offset="1" stopColor="#b5d9f4" />
@@ -36,11 +40,14 @@ export function PolarScene({ className }: { className?: string }) {
         <WalkingBear />
       </g>
 
-      {/* snow drifts, pixel-stepped like the page edge */}
-      <g shapeRendering="crispEdges">
-        <path d="M0 214 H90 V206 H200 V200 H330 V206 H460 V212 H600 V204 H720 V198 H860 V204 H980 V210 H1100 V202 H1240 V196 H1360 V204 H1440 V360 H0 Z" fill="#eaf4fc" />
-        <path d="M0 262 H120 V254 H260 V248 H400 V254 H560 V262 H700 V256 H840 V250 H1000 V256 H1140 V264 H1300 V258 H1440 V360 H0 Z" fill="#ffffff" />
-        <path d="M0 352 H1440 V360 H0 Z" fill="#dcebf8" />
+      {/* rolling snow drifts: a far bank, a cool shadow, then the near bank */}
+      <path d="M0 212 C 140 194, 260 196, 380 205 S 620 220, 760 204 S 1000 188, 1140 199 S 1360 212, 1440 201 V360 H0 Z" fill="#e8f3fc" />
+      <path d="M0 212 C 140 194, 260 196, 380 205 S 620 220, 760 204 S 1000 188, 1140 199 S 1360 212, 1440 201" fill="none" stroke="#ffffff" strokeWidth="2.5" />
+      <path d="M0 256 C 180 238, 340 242, 500 252 S 800 266, 980 249 S 1260 236, 1440 250 V360 H0 Z" fill="#d4e7f6" />
+      <path d="M0 262 C 180 244, 340 248, 500 258 S 800 272, 980 255 S 1260 242, 1440 256 V360 H0 Z" fill="url(#ps-snow)" />
+      {/* a few wind ripples on the near bank */}
+      <g stroke="#dcebf8" strokeWidth="2" strokeLinecap="round" fill="none">
+        <path d="M80 300 q 30 -6 60 0 M300 318 q 40 -7 80 0 M960 314 q 34 -6 68 0 M1180 330 q 40 -7 80 0" />
       </g>
 
       {/* soft shadows under everyone */}
