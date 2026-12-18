@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { rankGrounds, type GroundAssessment } from '../../../shared/air';
+import { categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
+import type { AirForecast } from '../../../shared/forecast';
 import { client, errorText, parseJson, type Model } from '../../lib/amplify';
 import { MapView } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
@@ -44,6 +45,7 @@ export function AirPage(_: PageProps) {
             note: 'Waiting for the first reading.',
           },
           hours: parseJson<{ hour: number; pm25: number }[]>(g.cleanestHours) ?? [],
+          forecast: parseJson<AirForecast>(g.forecast),
         })),
       ),
     [grounds],
@@ -51,9 +53,9 @@ export function AirPage(_: PageProps) {
 
   const refresh = async () => {
     setRefreshing(true);
-    const { data } = await client.queries.refreshAir();
+    const { errors } = await client.queries.refreshAir();
     setRefreshing(false);
-    setNote(data === false ? 'Air data source is not configured yet (OPENAQ_API_KEY).' : null);
+    setNote(errors ? errorText(errors) : null);
   };
 
   return (
@@ -71,7 +73,7 @@ export function AirPage(_: PageProps) {
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="space-y-4">
           {ranked.length === 0 && <Empty>Add a ground or two to compare.</Empty>}
-          {ranked.map(({ ground, assessment: a, hours }, i) => (
+          {ranked.map(({ ground, assessment: a, hours, forecast }, i) => (
             <Card key={ground.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -92,6 +94,21 @@ export function AirPage(_: PageProps) {
                 </div>
               </div>
               <p className="mt-3 text-sm">{a.note}</p>
+              {forecast && forecast.windows.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-sm">
+                    Best times to play:{' '}
+                    {forecast.windows.map((w, n) => (
+                      <span key={w.start}>
+                        {n > 0 && ', '}
+                        <strong>{windowLabel(w.start, w.end)}</strong>
+                        <span className="text-muted"> (~{w.pm25})</span>
+                      </span>
+                    ))}
+                  </p>
+                  <ForecastStrip forecast={forecast} />
+                </div>
+              )}
               {hours.length > 0 && (
                 <p className="mt-2 text-sm">
                   Usually cleanest around{' '}
@@ -111,7 +128,52 @@ export function AirPage(_: PageProps) {
           }))}
         />
       </div>
+      <p className="mt-8 text-xs text-muted">
+        Forecasts: <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>{' '}
+        (CAMS model, CC BY 4.0), adjusted to nearby station readings when available. Stations: OpenAQ.
+      </p>
     </>
+  );
+}
+
+const istParts = (iso: string) => {
+  const d = new Date(Date.parse(iso) + 5.5 * 3_600_000);
+  return { h: d.getUTCHours(), day: d.getUTCDate() };
+};
+const todayIst = () => istParts(new Date().toISOString()).day;
+
+const istClock = (iso: string) =>
+  new Date(iso)
+    .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+    .replace(':00', '')
+    .toUpperCase();
+
+function windowLabel(start: string, end: string) {
+  const day = istParts(start).day === todayIst() ? 'today' : 'tomorrow';
+  return `${istClock(start)}–${istClock(end)} ${day}`;
+}
+
+/** Next 24 hours as coloured bars; height and colour follow forecast PM2.5. */
+function ForecastStrip({ forecast }: { forecast: AirForecast }) {
+  const max = Math.max(...forecast.next24.map((h) => h.value), 1);
+  return (
+    <div className="mt-2">
+      <div className="flex h-12 items-end gap-px" role="img" aria-label="PM2.5 forecast for the next 24 hours">
+        {forecast.next24.map((h) => (
+          <div
+            key={h.at}
+            title={`${istClock(h.at)}: ${h.value} µg/m³`}
+            className="flex-1 rounded-t-sm"
+            style={{ height: `${Math.max(8, (h.value / max) * 100)}%`, background: COLORS[categorise(h.value)] }}
+          />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-muted">
+        <span>now</span>
+        <span>+12 h</span>
+        <span>+24 h</span>
+      </div>
+    </div>
   );
 }
 

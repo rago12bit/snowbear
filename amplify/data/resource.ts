@@ -33,6 +33,9 @@ const schema = a
         lastLevel: a.ref('RiskLevel'),
         lastMessage: a.string(),
         checkedAt: a.datetime(),
+        /** FogPoint[] from shared/forecast.ts, refreshed hourly */
+        fogForecast: a.json(),
+        fogCheckedAt: a.datetime(),
         // Declared so updates made by background jobs carry it and reach the owner's live subscription.
         owner: a.string(),
       })
@@ -63,6 +66,8 @@ const schema = a
         cleanestHours: a.json(),
         /** Raw station readings used for the latest assessment */
         readings: a.json(),
+        /** AirForecast from shared/forecast.ts */
+        forecast: a.json(),
         latestAt: a.datetime(),
         owner: a.string(),
       })

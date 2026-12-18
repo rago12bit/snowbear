@@ -5,6 +5,7 @@
 import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
 import { assessGround, cleanestHours, haversineKm, type Reading } from '../../shared/air';
 import { flagVagueness, type StructuredRecipe } from '../../shared/recipe';
+import { buildAirForecast, type FogPoint } from '../../shared/forecast';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
 type Filter = Record<string, { eq?: unknown; ne?: unknown }>;
@@ -79,14 +80,27 @@ function model(name: string) {
 
 function checkTrips() {
   for (const trip of table('Trip').filter((t) => t.active !== false)) {
+    // Sample visibility: thick fog at the interchange on the first trip, clear elsewhere.
+    const fog: FogPoint[] = [
+      { place: trip.first.from, at: trip.first.scheduledDep, visibilityM: 2400 },
+      { place: trip.first.to, at: trip.first.scheduledArr, visibilityM: trip.label === 'Home for the holidays' ? 150 : 6000 },
+    ];
     const r = assessConnection({
       first: trip.first,
       second: trip.second,
       transferMin: trip.transferMin,
       alternatives: trip.alternatives ?? [],
+      fog,
     });
     const previous = trip.lastLevel as RiskLevel | undefined;
-    patch('Trip', { id: trip.id, lastLevel: r.level, lastMessage: r.message, checkedAt: now() });
+    patch('Trip', {
+      id: trip.id,
+      lastLevel: r.level,
+      lastMessage: r.message,
+      checkedAt: now(),
+      fogForecast: JSON.stringify(fog),
+      fogCheckedAt: now(),
+    });
     if (shouldAlert(previous, r.level)) {
       insert('Alert', {
         source: 'fog',
@@ -126,9 +140,19 @@ function refreshAir() {
       const dip = istHour >= 13 && istHour <= 17 ? 0.55 : istHour < 9 ? 1.25 : 1;
       return { at: when.toISOString(), pm25: Math.round(200 * dip) };
     });
+    // Sample forecast: smoggy mornings and nights, a clearer afternoon.
+    const series = Array.from({ length: 48 }, (_, i) => {
+      const when = new Date(Date.now() - 2 * 3_600_000 + i * 3_600_000);
+      when.setUTCMinutes(30, 0, 0);
+      const ist = (when.getUTCHours() + 5.5) % 24;
+      const shape = ist >= 13 && ist <= 17 ? 0.5 : ist < 9 || ist > 21 ? 1.3 : 0.9;
+      return { at: when.toISOString(), value: Math.round(190 * shape + (g.lon - 77) * 40) };
+    });
+    const assessment = assessGround(readings);
     patch('Ground', {
       id: g.id,
-      latest: JSON.stringify(assessGround(readings)),
+      forecast: JSON.stringify(buildAirForecast(series, assessment.confidence === 'low' ? null : assessment.pm25)),
+      latest: JSON.stringify(assessment),
       readings: JSON.stringify(readings),
       cleanestHours: JSON.stringify(cleanestHours(history)),
       latestAt: now(),

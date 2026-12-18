@@ -1,5 +1,7 @@
 // Connection risk for a two-leg train journey when delay data is patchy.
 
+import { fogLevel, fogPenaltyMin, type FogPoint } from './forecast.ts';
+
 export interface Leg {
   trainNo: string;
   from: string;
@@ -25,6 +27,8 @@ export interface ConnectionInput {
   /** Minutes needed to change platforms at the interchange. */
   transferMin: number;
   alternatives?: Alternative[];
+  /** Forecast visibility along the first leg (origin at departure, interchange at arrival). */
+  fog?: FogPoint[];
 }
 
 export type RiskLevel = 'safe' | 'tight' | 'missed';
@@ -33,8 +37,10 @@ export interface ConnectionAssessment {
   level: RiskLevel;
   /** Expected spare minutes after the platform change. Negative means missed. */
   bufferMin: number;
-  /** Extra minutes of doubt added because delay reports are stale or missing. */
+  /** Extra minutes of doubt added because delay reports are stale or missing, or fog is forecast. */
   uncertaintyMin: number;
+  /** The worst fog forecast on the first leg, if any. */
+  worstFog?: FogPoint & { level: string };
   nextOption?: Alternative & { bufferMin: number };
   message: string;
 }
@@ -62,7 +68,15 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
 
   const bufferMin = minutes(departure, arrival) - transferMin;
   // Only the incoming train's doubt hurts us; a late second train helps.
-  const uncertaintyMin = staleness(first, now);
+  // Forecast fog only adds doubt while no fresh delay report covers it.
+  const worst = (input.fog ?? []).reduce<FogPoint | undefined>(
+    (w, p) => (!w || p.visibilityM < w.visibilityM ? p : w),
+    undefined,
+  );
+  const fogDoubt = worst ? fogPenaltyMin(worst.visibilityM) : 0;
+  const reportDoubt = staleness(first, now);
+  const uncertaintyMin = reportDoubt === 0 ? 0 : Math.min(40, reportDoubt + fogDoubt);
+  const worstFog = worst && fogLevel(worst.visibilityM) !== 'none' ? { ...worst, level: fogLevel(worst.visibilityM) } : undefined;
   const worstCase = bufferMin - uncertaintyMin;
 
   const level: RiskLevel =
@@ -77,8 +91,9 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
     .filter((alt) => alt.bufferMin - uncertaintyMin >= 0)
     .sort((a, b) => Date.parse(a.scheduledDep) - Date.parse(b.scheduledDep))[0];
 
-  const message = describe(level, bufferMin, uncertaintyMin, second, nextOption);
-  return { level, bufferMin, uncertaintyMin, nextOption, message };
+  const fogNote = worstFog ? ` ${capitalise(worstFog.level)} fog forecast at ${worstFog.place} around ${clock(worstFog.at)}.` : '';
+  const message = describe(level, bufferMin, uncertaintyMin, second, nextOption) + fogNote;
+  return { level, bufferMin, uncertaintyMin, worstFog, nextOption, message };
 }
 
 function describe(
@@ -101,6 +116,8 @@ function describe(
 
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+
+const capitalise = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 const RANK: Record<RiskLevel, number> = { safe: 0, tight: 1, missed: 2 };
 
