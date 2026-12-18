@@ -29,6 +29,7 @@ type Snap = keyof typeof SNAPS;
 export function MapSheet({
   map,
   overlay,
+  floor,
   children,
   initial = 'half',
 }: {
@@ -36,6 +37,8 @@ export function MapSheet({
   map: (padBottom: number) => ReactNode;
   /** Floats over the top of the map: headline, layer chips. */
   overlay?: ReactNode;
+  /** Sits at the bottom of the visible map, riding just above the sheet. */
+  floor?: ReactNode;
   children: ReactNode;
   initial?: Snap;
 }) {
@@ -55,12 +58,13 @@ export function MapSheet({
 
   if (desktop) {
     return (
-      <div className="grid h-dvh grid-cols-[1fr_440px]">
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_440px]">
         <div className="relative min-w-0">
           {map(40)}
           {overlay && <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] p-4">{overlay}</div>}
+          {floor && <div className="absolute inset-x-6 bottom-6 z-[500]">{floor}</div>}
         </div>
-        <aside className="h-dvh overflow-y-auto border-l border-line bg-paper px-6 py-7">{children}</aside>
+        <aside className="min-h-0 overflow-y-auto border-l border-line bg-paper px-6 py-7">{children}</aside>
       </div>
     );
   }
@@ -95,6 +99,14 @@ export function MapSheet({
     <div ref={box} className="relative min-h-[calc(100dvh-112px)] flex-1 overflow-hidden">
       <div className="absolute inset-0">{map(SNAPS.half * boxH + 20)}</div>
       {overlay && <div className="pointer-events-none absolute inset-x-0 top-0 z-[500] p-3">{overlay}</div>}
+      {floor && (
+        <div
+          className={cx('absolute inset-x-3 z-[550]', drag === null && 'transition-[bottom] duration-300 ease-out')}
+          style={{ bottom: height + 10, opacity: height > boxH * 0.75 ? 0 : 1 }}
+        >
+          {floor}
+        </div>
+      )}
       <section
         className={cx(
           'absolute inset-x-0 bottom-0 z-[600] flex flex-col rounded-t-[22px] border-t border-line bg-paper shadow-[0_-10px_30px_rgb(31_42_55/0.12)]',

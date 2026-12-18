@@ -90,3 +90,40 @@ body {
 .leaflet-tile-pane {
   filter: grayscale(1) sepia(0.18) contrast(0.88) brightness(1.06);
 }
+
+/* Time slider */
+.time-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+}
+.time-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-line) 80%, transparent);
+}
+.time-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-line) 80%, transparent);
+}
+.time-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  margin-top: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  border: 3px solid var(--color-card);
+  box-shadow: 0 1px 4px rgb(31 42 55 / 0.3);
+  cursor: grab;
+}
+.time-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  border: 3px solid var(--color-card);
+  cursor: grab;
+}

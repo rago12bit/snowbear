@@ -15,7 +15,7 @@ type Trip = Model<'Trip'>;
 const RANK: Record<RiskLevel, number> = { missed: 0, tight: 1, safe: 2 };
 
 /** Colour for a station by how thick the fog is forecast to be. */
-const FOG_COLOR = { none: '#5b6b7d', shallow: '#8a9bb0', moderate: SIGNAL.tight, dense: SIGNAL.missed, 'very dense': SIGNAL.missed } as const;
+export const FOG_COLOR = { none: '#5b6b7d', shallow: '#8a9bb0', moderate: SIGNAL.tight, dense: SIGNAL.missed, 'very dense': SIGNAL.missed } as const;
 
 const metres = (m: number) => (m >= 10_000 ? '10 km+' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 

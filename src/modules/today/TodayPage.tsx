@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, CookingPot, HandHeart, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
-import { fogLevel, type AirForecast } from '../../../shared/forecast';
+import { categorise } from '../../../shared/air';
+import { fogLevel, valueAt, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
 import { toInput, tripFog } from '../fog/tripInput';
-import { tripVerdict } from '../fog/FogPage';
+import { FOG_COLOR, tripVerdict } from '../fog/FogPage';
 import { BAND_COLOR, airVerdict, istClock } from '../air/bands';
-import { client, parseJson, type Model } from '../../lib/amplify';
+import { client, localMode, parseJson, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
+import { HOURS, TimeSlider, slotLabel } from '../../lib/TimeSlider';
+import { useVisibility } from '../../lib/visibility';
 import type { PageProps, TabId } from '../../lib/nav';
 import { Chip, SIGNAL, Signal, ago, cx, type Tone } from '../../lib/ui';
 
@@ -61,6 +64,10 @@ function useWinter() {
 export function TodayPage({ goTo }: PageProps) {
   const { alerts, trips, grounds, recipes, relief } = useWinter();
   const [layers, setLayers] = useState<Record<Layer, boolean>>({ trains: true, air: true, blankets: true });
+  const [hour, setHour] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [start] = useState(() => Date.now());
+  const atIso = (h: number) => new Date(start + h * 3_600_000).toISOString();
 
   // Trains
   const journeys = trips
@@ -69,6 +76,16 @@ export function TodayPage({ goTo }: PageProps) {
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
   const places = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]));
   const topTrip = journeys[0];
+
+  // Hourly visibility at every station on the user's journeys.
+  const stations = [...new Set(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]))]
+    .map((name) => (places[name] ? { name, ...places[name]! } : null))
+    .filter((p): p is { name: string; lat: number; lon: number } => !!p);
+  const visibility = useVisibility(stations, localMode ? topTrip?.trip.first.to : undefined);
+  const visAt = (name: string, h: number) => {
+    const series: HourValue[] | undefined = visibility[name];
+    return series ? valueAt(series, atIso(h)) : undefined;
+  };
 
   // Air
   const ranked = rankGrounds(
@@ -101,15 +118,51 @@ export function TodayPage({ goTo }: PageProps) {
         if (b && c) lines.push({ id: `${trip.id}-2`, points: [[b.lat, b.lon], [c.lat, c.lon]], color: '#1f2a37', dashed: true, label: trip.second.trainNo });
         const fog = tripFog(trip);
         const dense = (name: string) => fog.some((p) => p.place === name && ['dense', 'very dense'].includes(fogLevel(p.visibilityM)));
-        if (a) pins.push({ id: `${trip.id}-a`, lat: a.lat, lon: a.lon, label: trip.first.from, color: dense(trip.first.from) ? SIGNAL.missed : '#5b6b7d', radius: 6 });
-        if (b) pins.push({ id: `${trip.id}-b`, lat: b.lat, lon: b.lon, label: `Change at ${trip.first.to}`, color: SIGNAL[live.level], radius: 8, glow: live.level !== 'safe' });
-        if (c) pins.push({ id: `${trip.id}-c`, lat: c.lat, lon: c.lon, label: trip.second.to, color: '#5b6b7d', radius: 6 });
+        // Now: the connection's risk. Ahead: what the fog will be like then.
+        const station = (id: string, name: string, at: { lat: number; lon: number }, change: boolean) => {
+          const vis = visAt(name, hour);
+          const level = vis === undefined ? null : fogLevel(vis);
+          const thick = level === 'dense' || level === 'very dense';
+          if (hour === 0) {
+            pins.push({
+              id,
+              lat: at.lat,
+              lon: at.lon,
+              label: change ? `Change at ${name}` : name,
+              color: change ? SIGNAL[live.level] : dense(name) ? SIGNAL.missed : '#5b6b7d',
+              radius: change ? 8 : 6,
+              glow: change && live.level !== 'safe',
+            });
+          } else {
+            pins.push({
+              id,
+              lat: at.lat,
+              lon: at.lon,
+              label: `${name} at ${slotLabel(start, hour)}: ${vis === undefined ? 'no forecast' : `${Math.round(vis)} m visibility`}`,
+              color: level ? FOG_COLOR[level] : '#5b6b7d',
+              radius: change ? 8 : 6,
+              glow: thick,
+            });
+          }
+        };
+        if (a) station(`${trip.id}-a`, trip.first.from, a, false);
+        if (b) station(`${trip.id}-b`, trip.first.to, b, true);
+        if (c) station(`${trip.id}-c`, trip.second.to, c, false);
       }
     }
     if (layers.air) {
-      ranked.forEach(({ g, assessment }, i) =>
-        pins.push({ id: g.id, lat: g.lat, lon: g.lon, label: `${g.name}: PM2.5 ${assessment.pm25 ?? '—'}`, color: BAND_COLOR[assessment.category], radius: i === 0 ? 9 : 7, glow: i === 0 }),
-      );
+      ranked.forEach(({ g, assessment, forecast }, i) => {
+        const pm = hour === 0 ? assessment.pm25 : forecast ? valueAt(forecast.next24, atIso(hour)) ?? null : null;
+        pins.push({
+          id: g.id,
+          lat: g.lat,
+          lon: g.lon,
+          label: `${g.name}${hour ? ` at ${slotLabel(start, hour)}` : ''}: PM2.5 ${pm ?? 'no forecast'}`,
+          color: pm === null ? BAND_COLOR.unknown : BAND_COLOR[categorise(pm)],
+          radius: hour === 0 && i === 0 ? 9 : 7,
+          glow: hour === 0 && i === 0,
+        });
+      });
     }
     if (layers.blankets) {
       relief.points.forEach((p) => pins.push({ id: p.id, lat: p.lat, lon: p.lon, label: p.name, color: '#1f2a37', radius: 6 }));
@@ -119,11 +172,54 @@ export function TodayPage({ goTo }: PageProps) {
     }
     return { pins, lines };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layers, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size]);
+  }, [layers, hour, visibility, journeys.map((j) => j.trip.updatedAt + j.live.level).join(), places, ranked.map((r) => r.g.updatedAt).join(), relief, shortShelters.size]);
+
+  // What a given hour looks like, in a line.
+  const ahead = (h: number): { tone?: 'go' | 'stop' | 'sodium'; text: string } | null => {
+    const worst = stations
+      .map((p) => ({ name: p.name, vis: visAt(p.name, h) }))
+      .filter((x): x is { name: string; vis: number } => x.vis !== undefined)
+      .sort((a, b) => a.vis - b.vis)[0];
+    const air = ranked
+      .map(({ g, forecast }) => ({ g, pm: forecast ? valueAt(forecast.next24, atIso(h)) : undefined }))
+      .filter((x): x is { g: Ground; pm: number } => x.pm !== undefined)
+      .sort((a, b) => a.pm - b.pm)[0];
+    const parts: string[] = [];
+    let tone: 'go' | 'stop' | 'sodium' | undefined;
+    if (worst) {
+      const level = fogLevel(worst.vis);
+      if (level === 'none') parts.push('clear along the route');
+      else parts.push(`${level} fog at ${worst.name}, ${Math.round(worst.vis)} m`);
+      tone = level === 'dense' || level === 'very dense' ? 'stop' : level === 'moderate' ? 'sodium' : 'go';
+    }
+    if (air) {
+      const cat = categorise(air.pm);
+      parts.push(`cleanest air at ${air.g.name}, about ${Math.round(air.pm)}`);
+      if (!tone || tone === 'go') tone = cat === 'Good' || cat === 'Satisfactory' ? 'go' : cat === 'Moderate' || cat === 'Poor' ? 'sodium' : 'stop';
+    }
+    return parts.length ? { tone, text: `${slotLabel(start, h)}: ${parts.join('; ')}` } : null;
+  };
+
+  // Flag the hours that matter on the slider track.
+  const marks: { at: number; color: string; label: string }[] = [];
+  for (let h = 0; h <= HOURS; h++) {
+    const thick = stations.some((p) => {
+      const v = visAt(p.name, h);
+      return v !== undefined && v < 200;
+    });
+    if (thick) marks.push({ at: h, color: SIGNAL.missed, label: `${slotLabel(start, h)}: thick fog on the route` });
+  }
+  const bestHour = ranked[0]?.forecast?.next24
+    .map((v, i) => ({ i, v: v.value }))
+    .sort((a, b) => a.v - b.v)[0];
+  if (bestHour) marks.push({ at: bestHour.i, color: SIGNAL.safe, label: `${slotLabel(start, bestHour.i)}: cleanest air` });
 
   const unread = alerts.filter((a) => !a.read).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  const headline: { tone?: 'go' | 'stop' | 'sodium'; text: ReactNode } = topTrip && topTrip.live.level !== 'safe'
+  const later = hour > 0 ? ahead(hour) : null;
+  const headline: { tone?: 'go' | 'stop' | 'sodium'; text: ReactNode } = later
+    ? later
+    : topTrip && topTrip.live.level !== 'safe'
     ? { tone: topTrip.live.level === 'missed' ? 'stop' : 'sodium', text: tripVerdict(topTrip.trip, topTrip.live).title + `, ${topTrip.trip.first.to}` }
     : air && bestAir
       ? { tone: air.tone === 'safe' ? 'go' : air.tone === 'missed' ? 'stop' : 'sodium', text: `${air.title} at ${bestAir.g.name}` }
@@ -131,7 +227,13 @@ export function TodayPage({ goTo }: PageProps) {
 
   return (
     <MapSheet
-      map={(pad) => <MapView fill fit pins={pins} lines={lines} padBottom={pad} zoom={6} center={[27.5, 79]} />}
+      initial="peek"
+      map={(pad) => <MapView fill fit pins={pins} lines={lines} padBottom={pad + 90} zoom={6} center={[27.5, 79]} />}
+      floor={
+        (stations.length > 0 || ranked.some((r) => r.forecast)) && (
+          <TimeSlider start={start} value={hour} onChange={setHour} playing={playing} setPlaying={setPlaying} marks={marks} />
+        )
+      }
       overlay={
         <div className="space-y-2">
           <Headline tone={headline.tone}>{headline.text}</Headline>
