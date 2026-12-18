@@ -1,4 +1,4 @@
-import { cleanestHours, haversineKm, nowcast, type HourlyPoint, type Reading } from '../../../shared/air';
+import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, type HourlyPoint, type Reading } from '../../../shared/air';
 import { refreshGround, type BiasState } from '../../../shared/forecast';
 import { dataClient, listAll, must } from '../data-client';
 import { pm25Forecast, pm25Now } from '../open-meteo';
@@ -35,6 +35,10 @@ interface Hour {
   value: number;
   period: { datetimeFrom: { utc: string } };
 }
+interface Measurement {
+  value: number;
+  period: { datetimeFrom: { utc: string } };
+}
 
 // Several grounds often share stations; fetch each once per run.
 const latestCache = new Map<number, Promise<Latest[]>>();
@@ -58,6 +62,21 @@ const hoursFor = (sensorId: number) => {
     );
   }
   return hoursCache.get(sensorId)!;
+};
+
+// The last 13 hours of raw measurements, averaged into hours, for NowCast.
+const recentCache = new Map<number, Promise<HourlyPoint[]>>();
+const recentFor = (sensorId: number) => {
+  if (!recentCache.has(sensorId)) {
+    const from = new Date(Date.now() - 13 * 3_600_000).toISOString();
+    recentCache.set(
+      sensorId,
+      openaq<{ results: Measurement[] }>(`/sensors/${sensorId}/measurements?datetime_from=${from}&limit=200`)
+        .then((r) => hourlyFromMeasurements(r.results.map((m) => ({ start: m.period.datetimeFrom.utc, value: m.value }))))
+        .catch(() => []),
+    );
+  }
+  return recentCache.get(sensorId)!;
 };
 
 /** Nearby station readings and recent history, or nothing when stations aren't configured. */
@@ -84,7 +103,7 @@ async function stationData(g: { lat: number; lon: number }): Promise<{ readings:
       measuredAt: latest.datetime.utc,
       lat,
       lon,
-      nowcast: nowcast(await hoursFor(sensor.id)),
+      nowcast: nowcastAt(await recentFor(sensor.id), latest.datetime.utc),
     });
   }
   // The model at each station, so the stations can say how far off it is.
@@ -108,6 +127,7 @@ const parse = <T>(v: unknown): T | null => {
 export const handler = async (): Promise<boolean> => {
   latestCache.clear();
   hoursCache.clear();
+  recentCache.clear();
 
   const client = await dataClient();
   const grounds = await listAll((nextToken) => client.models.Ground.list({ nextToken }));

@@ -98,6 +98,28 @@ export function nowcast(hours: HourlyPoint[], now = new Date()): number | null {
   return Math.round((num / den) * 10) / 10;
 }
 
+/**
+ * Hourly averages from sub-hourly measurements (OpenAQ's raw feed is current,
+ * its hourly series lags hours behind). Each hour is stamped with its start.
+ */
+export function hourlyFromMeasurements(points: { start: string; value: number }[]): HourlyPoint[] {
+  const buckets = new Map<number, number[]>();
+  for (const p of points) {
+    if (!Number.isFinite(p.value) || p.value < 0) continue;
+    const hour = Math.floor(Date.parse(p.start) / 3_600_000) * 3_600_000;
+    buckets.set(hour, [...(buckets.get(hour) ?? []), p.value]);
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([hour, vals]) => ({ at: new Date(hour).toISOString(), pm25: Math.round((vals.reduce((x, y) => x + y, 0) / vals.length) * 10) / 10 }));
+}
+
+/** NowCast as of a station's latest measurement: the hour it falls in counts as the current one. */
+export function nowcastAt(hours: HourlyPoint[], latestIso: string): number | null {
+  const anchor = Math.ceil(Date.parse(latestIso) / 3_600_000) * 3_600_000;
+  return nowcast(hours, new Date(anchor));
+}
+
 // ---------- Combining stations with the model ----------
 //
 // The CAMS model behind Open-Meteo knows the whole map but is coarse and often
