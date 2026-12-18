@@ -1,0 +1,108 @@
+// Our own polar bears, drawn for Snowbear. White fur with a cold blue edge so
+// they read against snow.
+
+const FUR = '#ffffff';
+const SHADE = '#e3eef8';
+const EDGE = '#8fb2d4';
+const INK = '#0f2140';
+
+/** The app's mark: a bear's face, front on. */
+export function BearMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden>
+      <circle cx="12.5" cy="13" r="6.5" fill={FUR} stroke="#2a6fd3" strokeWidth="2.2" />
+      <circle cx="35.5" cy="13" r="6.5" fill={FUR} stroke="#2a6fd3" strokeWidth="2.2" />
+      <circle cx="12.5" cy="13" r="2.8" fill="#cfe3f6" />
+      <circle cx="35.5" cy="13" r="2.8" fill="#cfe3f6" />
+      <ellipse cx="24" cy="27" rx="16.5" ry="15.5" fill={FUR} stroke="#2a6fd3" strokeWidth="2.2" />
+      <circle cx="17.5" cy="24" r="2" fill={INK} />
+      <circle cx="30.5" cy="24" r="2" fill={INK} />
+      <ellipse cx="24" cy="32" rx="7" ry="5.4" fill="#eaf3fb" stroke="#b7d0e8" strokeWidth="1.2" />
+      <ellipse cx="24" cy="29.8" rx="2.9" ry="2.1" fill={INK} />
+      <path d="M24 31.6 v2.2 M21.2 34.6 q2.8 1.8 5.6 0" stroke={INK} strokeWidth="1.3" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Side on, walking right. About 200 x 110 units. */
+export function WalkingBear() {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M150 84 L 152 104 C 152 107 150 108 147 108 L 139 108 C 136 108 135 106 136 103 L 137 86 Z" fill={SHADE} stroke={EDGE} strokeWidth="1.5" />
+      <path d="M58 82 L 56 103 C 56 106 54 108 51 108 L 43 108 C 40 108 39 106 40 103 L 44 84 Z" fill={SHADE} stroke={EDGE} strokeWidth="1.5" />
+      <path
+        d="M22 70 C 20 48 44 34 80 33 C 108 32 128 36 142 44 C 150 40 160 38 170 41 C 180 44 188 50 194 56 C 198 60 199 65 195 67 C 190 69 182 69 176 70 C 170 72 166 76 164 81 L 163 102 C 163 106 160 108 156 108 L 147 108 C 144 108 143 105 144 102 L 145 87 C 124 90 92 90 66 86 L 64 102 C 64 106 61 108 57 108 L 45 108 C 41 108 39 105 40 101 L 41 87 C 30 84 23 78 22 70 Z"
+        fill={FUR}
+        stroke={EDGE}
+        strokeWidth="1.8"
+      />
+      <path d="M46 84 C 70 90 120 91 145 86 L 145 90 C 120 94 72 94 46 89 Z" fill={SHADE} />
+      <circle cx="165" cy="42" r="4.5" fill={SHADE} stroke={EDGE} strokeWidth="1.2" />
+      <circle cx="182" cy="51" r="2" fill={INK} />
+      <ellipse cx="196" cy="62.5" rx="3.2" ry="2.5" fill={INK} />
+      <path d="M189 67 C 186 68.5 183 68.5 181 67.5" stroke={EDGE} strokeWidth="1.3" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** Sitting up, facing you. About 120 x 130 units. */
+export function SittingBear({ wave = false }: { wave?: boolean }) {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M28 122 C 14 100 20 66 60 62 C 100 66 106 100 92 122 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <ellipse cx="60" cy="98" rx="19" ry="21" fill={SHADE} />
+      {wave ? (
+        <path d="M82 80 C 92 70 98 58 100 48 C 101 43 108 43 108 49 C 107 62 99 78 88 90 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      ) : (
+        <ellipse cx="71" cy="106" rx="8" ry="14" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      )}
+      <ellipse cx="49" cy="106" rx="8" ry="14" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      <ellipse cx="34" cy="121" rx="15" ry="7" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      <ellipse cx="86" cy="121" rx="15" ry="7" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      <path d="M28 120 h3 M33 118.5 h3 M38 120 h3 M80 120 h3 M85 118.5 h3 M90 120 h3" stroke={EDGE} strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="41" cy="30" r="7.5" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      <circle cx="79" cy="30" r="7.5" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      <circle cx="41" cy="30" r="3.2" fill={SHADE} />
+      <circle cx="79" cy="30" r="3.2" fill={SHADE} />
+      <ellipse cx="60" cy="47" rx="24" ry="21" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <circle cx="51" cy="44" r="2.3" fill={INK} />
+      <circle cx="69" cy="44" r="2.3" fill={INK} />
+      <ellipse cx="60" cy="55" rx="10" ry="7.5" fill={SHADE} />
+      <ellipse cx="60" cy="51.5" rx="4" ry="3" fill={INK} />
+      <path d="M60 54.5 v2.5 M56.5 58.5 q3.5 2.2 7 0" stroke={INK} strokeWidth="1.4" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** Curled up asleep, head on paws, facing left. About 190 x 80 units. */
+export function SleepingBear() {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M30 76 C 26 44 64 24 112 26 C 158 28 188 48 186 76 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <path d="M150 76 C 152 62 166 54 180 58 C 184 64 186 70 186 76 Z" fill={SHADE} stroke={EDGE} strokeWidth="1.4" />
+      <path d="M70 70 C 100 64 140 64 168 70" stroke={SHADE} strokeWidth="6" fill="none" strokeLinecap="round" />
+      <ellipse cx="38" cy="74" rx="24" ry="6.5" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      <circle cx="48" cy="40" r="6.5" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+      <path d="M8 62 C 6 50 20 40 40 42 C 58 44 66 54 62 66 C 58 72 40 72 22 70 C 14 69 9 66 8 62 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <ellipse cx="13" cy="61" rx="8" ry="6" fill={SHADE} />
+      <ellipse cx="8.5" cy="59" rx="3.2" ry="2.5" fill={INK} />
+      <path d="M28 54 q4 3.5 8 0" stroke={INK} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** A snow-block dome with a dark doorway. About 160 x 90 units. */
+export function Igloo() {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M4 88 C 4 36 40 6 80 6 C 120 6 156 36 156 88 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <path d="M80 6 C 120 6 156 36 156 88 L 120 88 C 124 50 108 20 80 6 Z" fill={SHADE} />
+      <g stroke="#c4d9ec" strokeWidth="1.4" fill="none">
+        <path d="M14 60 H146 M8 76 H152 M26 40 H134 M46 22 H114" />
+        <path d="M40 60 V76 M80 60 V76 M118 60 V76 M60 40 V60 M100 40 V60 M60 76 V88 M134 76 V88 M30 76 V88 M80 22 V40" />
+      </g>
+      <path d="M56 88 V66 C 56 52 66 44 80 44 C 94 44 104 52 104 66 V88 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      <path d="M64 88 V70 C 64 60 71 54 80 54 C 89 54 96 60 96 70 V88 Z" fill="#1c3f6e" />
+    </g>
+  );
+}

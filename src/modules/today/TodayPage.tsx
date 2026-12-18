@@ -163,7 +163,7 @@ export function TodayPage({ goTo }: PageProps) {
             lines.push({
               id: `${trip.id}-${i}`,
               points,
-              color: '#1f2a37',
+              color: '#0f2140',
               weight: running ? 4 : 3,
               dashed: i === 1 && !running,
               flow: running,
@@ -224,7 +224,7 @@ export function TodayPage({ goTo }: PageProps) {
       });
     }
     if (show('blankets')) {
-      relief.points.forEach((p) => pins.push({ id: p.id, lat: p.lat, lon: p.lon, label: p.name, color: '#1f2a37', radius: 6 }));
+      relief.points.forEach((p) => pins.push({ id: p.id, lat: p.lat, lon: p.lon, label: p.name, color: '#0f2140', radius: 6 }));
       relief.shelters.forEach((s) =>
         pins.push({ id: s.id, lat: s.lat, lon: s.lon, label: s.name, color: shortShelters.has(s.id) ? SIGNAL.missed : SIGNAL.safe, radius: 7, glow: shortShelters.has(s.id) }),
       );
@@ -373,7 +373,7 @@ export function TodayPage({ goTo }: PageProps) {
                     const at = smog(ms);
                     return (lat, lon) => {
                       const pm = at(lat, lon);
-                      return pm === null ? '#1f2a37' : BAND_COLOR[categorise(pm)];
+                      return pm === null ? '#0f2140' : BAND_COLOR[categorise(pm)];
                     };
                   },
                 }

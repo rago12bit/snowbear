@@ -5,7 +5,9 @@ import { ArrowLeft, CookingPot, HandHeart, LogOut, Map as MapIcon, Snowflake, Tr
 import { demoMode, hasBackend, leaveDemo, localMode } from './lib/amplify';
 import { Landing } from './Landing';
 import { cx } from './lib/ui';
-import { LangProvider, LangSwitch, SIGN_IN_HINDI, useLang, useT } from './lib/i18n';
+import { LangProvider, SIGN_IN_HINDI, useLang, useT } from './lib/i18n';
+import { WinterBackdrop } from './lib/WinterBackdrop';
+import { BearMark } from './modules/home/Bears';
 import type { TabId } from './lib/nav';
 import { HomePage } from './modules/home/HomePage';
 import { TodayPage } from './modules/today/TodayPage';
@@ -55,14 +57,16 @@ function Gate() {
   if (authStatus === 'configuring') return null;
   if (authStatus !== 'authenticated' && !signingIn) return <Landing onSignIn={() => setSigningIn(true)} />;
   return (
-    <div className={authStatus === 'authenticated' ? undefined : 'py-10'}>
+    <div className={authStatus === 'authenticated' ? undefined : 'relative py-10'}>
       {authStatus !== 'authenticated' && (
-        <div className="mx-auto mb-6 flex w-fit items-center gap-4">
-          <button onClick={() => setSigningIn(false)} className="flex items-center gap-2 text-sm text-muted hover:text-ink">
-            <ArrowLeft size={16} /> {t('Back', 'वापस')}
-          </button>
-          <LangSwitch />
-        </div>
+        <>
+          <WinterBackdrop />
+          <div className="relative mx-auto mb-6 flex w-fit items-center gap-4">
+            <button onClick={() => setSigningIn(false)} className="flex items-center gap-2 text-sm text-muted hover:text-ink">
+              <ArrowLeft size={16} /> {t('Back', 'वापस')}
+            </button>
+          </div>
+        </>
       )}
       <Authenticator>{({ signOut, user }) => <Shell account={user?.signInDetails?.loginId} onSignOut={signOut} />}</Authenticator>
     </div>
@@ -75,24 +79,29 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
   const t = useT();
 
   return (
-    <div className="flex min-h-dvh flex-col lg:flex-row">
-      {/* Desktop: slim rail on the left */}
-      <nav aria-label={t('Sections', 'विभाग')} className="sticky top-0 hidden h-dvh w-[88px] shrink-0 flex-col items-center border-r border-line bg-paper py-5 lg:flex">
-        <button onClick={() => setTab('home')} className="board mb-6 text-lg transition-opacity hover:opacity-70">
-          Snowbear
+    <div className="relative flex min-h-dvh flex-col lg:flex-row">
+      <WinterBackdrop />
+
+      {/* Desktop: a frosted rail on the left */}
+      <nav
+        aria-label={t('Sections', 'विभाग')}
+        className="glass sticky top-0 z-20 hidden h-dvh w-[96px] shrink-0 flex-col items-center border-r border-white/70 py-5 shadow-[6px_0_30px_-20px_rgb(27_79_163/0.5)] lg:flex"
+      >
+        <button onClick={() => setTab('home')} className="group mb-6 flex flex-col items-center gap-1" aria-label={t('Snowbear home', 'स्नोबेयर होम')}>
+          <BearMark className="h-10 w-10 transition-transform duration-300 group-hover:-translate-y-0.5" />
+          <span className="board text-lg text-ink">Snowbear</span>
         </button>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
           {TABS.map((x) => (
             <RailButton key={x.id} active={tab === x.id} onClick={() => setTab(x.id)} Icon={x.Icon} label={t(x.short, x.hi)} />
           ))}
         </div>
         <div className="mt-auto flex w-full flex-col items-center gap-2 px-2 text-center">
-          <LangSwitch className="mb-2" />
           <span className="max-w-full truncate text-xs text-muted" title={account}>
             {account}
           </span>
           {onSignOut && (
-            <button onClick={onSignOut} className="rounded-lg p-2 text-muted hover:bg-card hover:text-ink" aria-label={t('Sign out', 'साइन आउट')}>
+            <button onClick={onSignOut} className="rounded-lg p-2 text-muted hover:bg-frost hover:text-ink" aria-label={t('Sign out', 'साइन आउट')}>
               <LogOut size={18} />
             </button>
           )}
@@ -100,21 +109,19 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       </nav>
 
       {/* Phone: compact header */}
-      <header className="sticky top-0 z-[1100] flex h-12 shrink-0 items-center justify-between border-b border-line bg-paper/95 px-4 backdrop-blur lg:hidden">
-        <button onClick={() => setTab('home')} className="board text-xl">
-          Snowbear
+      <header className="glass sticky top-0 z-[1100] flex h-12 shrink-0 items-center justify-between border-b border-white/70 px-4 lg:hidden">
+        <button onClick={() => setTab('home')} className="flex items-center gap-1.5">
+          <BearMark className="h-7 w-7" />
+          <span className="board text-xl text-ink">Snowbear</span>
         </button>
-        <div className="flex items-center gap-3">
-          <LangSwitch />
-          {onSignOut && (
-            <button onClick={onSignOut} className="text-muted" aria-label={t('Sign out', 'साइन आउट')}>
-              <LogOut size={18} />
-            </button>
-          )}
-        </div>
+        {onSignOut && (
+          <button onClick={onSignOut} className="text-muted" aria-label={t('Sign out', 'साइन आउट')}>
+            <LogOut size={18} />
+          </button>
+        )}
       </header>
 
-      <div className="flex min-w-0 flex-1 flex-col lg:h-dvh">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col lg:h-dvh">
         {localMode && (
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-ink px-4 py-2 text-center text-sm text-paper">
             {demoMode
@@ -140,16 +147,16 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       {/* Phone: bottom tab bar */}
       <nav
         aria-label={t('Sections', 'विभाग')}
-        className="fixed inset-x-0 bottom-0 z-[1100] grid grid-cols-6 border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="glass fixed inset-x-0 bottom-0 z-[1100] grid grid-cols-6 border-t border-white/70 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {TABS.map((x) => (
           <button
             key={x.id}
             onClick={() => setTab(x.id)}
             aria-current={tab === x.id ? 'page' : undefined}
-            className={cx('flex h-16 flex-col items-center justify-center gap-1 text-xs', tab === x.id ? 'text-ink' : 'text-muted')}
+            className={cx('flex h-16 flex-col items-center justify-center gap-1 text-xs', tab === x.id ? 'font-semibold text-ice-deep' : 'text-muted')}
           >
-            <span className={cx('rounded-full px-4 py-1 transition-colors', tab === x.id && 'bg-ink text-paper')}>
+            <span className={cx('rounded-full px-3.5 py-1 transition-colors duration-200', tab === x.id && 'btn-ice text-white')}>
               <x.Icon size={20} strokeWidth={tab === x.id ? 2.2 : 1.8} />
             </span>
             {t(x.short, x.hi)}
@@ -165,9 +172,9 @@ function RailButton({ active, onClick, Icon, label }: { active: boolean; onClick
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={cx('flex w-[72px] flex-col items-center gap-1 rounded-xl py-2 text-xs', active ? 'text-ink' : 'text-muted hover:text-ink')}
+      className={cx('group flex w-[80px] flex-col items-center gap-1 rounded-xl py-1.5 text-xs', active ? 'font-semibold text-ice-deep' : 'text-muted hover:text-ink')}
     >
-      <span className={cx('rounded-full px-4 py-1.5 transition-colors', active ? 'bg-ink text-paper' : 'hover:bg-card')}>
+      <span className={cx('rounded-full px-4 py-1.5 transition-colors duration-200', active ? 'btn-ice text-white' : 'group-hover:bg-white')}>
         <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
       </span>
       {label}

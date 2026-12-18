@@ -72,7 +72,7 @@ export function FogPage(_: PageProps) {
         lines.push({
           id: `${trip.id}-${i}`,
           points,
-          color: '#1f2a37',
+          color: '#0f2140',
           weight: running ? 4 : 3,
           dashed: i === 1 && !running,
           flow: running,
@@ -661,7 +661,7 @@ function Timeline({
               style={{
                 left: x(walked),
                 width: w(walked, doubt),
-                background: 'repeating-linear-gradient(135deg, rgb(31 42 55 / 0.35) 0 3px, transparent 3px 6px)',
+                background: 'repeating-linear-gradient(135deg, rgb(15 33 64 / 0.35) 0 3px, transparent 3px 6px)',
               }}
             />
           )}
@@ -729,7 +729,7 @@ function Timeline({
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
         <Key swatch="bg-stop/60">{t('Delay', 'देरी')}</Key>
         {second && <Key swatch="bg-ink/80">{t(`${trip.transferMin ?? 0} min to change`, `बदलने के ${trip.transferMin ?? 0} मिनट`)}</Key>}
-        {live.uncertaintyMin > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(31_42_55/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
+        {live.uncertaintyMin > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(15_33_64/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
         {now >= start && now <= end && (
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-3 w-0 border-l border-dashed border-ink/60" />

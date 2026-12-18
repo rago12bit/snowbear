@@ -1,7 +1,9 @@
 import { CookingPot, HandHeart, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { startDemo } from './lib/amplify';
 import { Button, Signal, type Tone } from './lib/ui';
-import { LangSwitch, useT } from './lib/i18n';
+import { useT } from './lib/i18n';
+import { WinterBackdrop } from './lib/WinterBackdrop';
+import { BearMark } from './modules/home/Bears';
 
 type Row = { Icon: LucideIcon; name: [string, string]; who: [string, string]; tone: Tone; verdict: [string, string]; detail: [string, string] };
 
@@ -53,18 +55,21 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
   const t = useT();
   const pick = ([en, hi]: [string, string]) => t(en, hi);
   return (
-    <div className="min-h-dvh">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-5 py-5 lg:px-8">
-        <span className="board text-2xl">Snowbear</span>
+    <div className="relative min-h-dvh">
+      <WinterBackdrop />
+      <header className="relative mx-auto flex max-w-5xl items-center justify-between px-5 py-5 lg:px-8">
+        <span className="flex items-center gap-2">
+          <BearMark className="h-9 w-9" />
+          <span className="board text-2xl">Snowbear</span>
+        </span>
         <div className="flex items-center gap-4">
-          <LangSwitch />
           <button onClick={onSignIn} className="text-base font-medium underline-offset-4 hover:underline">
             {t('Sign in', 'साइन इन')}
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 pb-16 lg:px-8">
+      <main className="relative mx-auto max-w-5xl px-5 pb-36 lg:px-8">
         <section className="pt-10 pb-12 lg:pt-16">
           <h1 className="board max-w-[14ch] text-[56px] sm:text-[76px] lg:text-[92px]">{t('Winter, one call at a time.', 'सर्दी, एक-एक फ़ैसला।')}</h1>
           <p className="mt-6 max-w-[52ch] text-lg leading-relaxed text-muted">
@@ -84,7 +89,7 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
           </div>
         </section>
 
-        <section aria-label={t('What it tells you', 'यह क्या बताता है')} className="overflow-hidden rounded-3xl border border-line bg-card">
+        <section aria-label={t('What it tells you', 'यह क्या बताता है')} className="snowcap rounded-3xl border border-white bg-card shadow-[0_20px_50px_-28px_rgb(27_79_163/0.45)]">
           {ROWS.map((r) => (
             <div key={r.name[0]} className="grid gap-x-6 gap-y-2 border-b border-line px-5 py-5 last:border-b-0 sm:grid-cols-[200px_1fr] sm:px-7">
               <div className="flex items-center gap-3 sm:items-start">

@@ -12,7 +12,7 @@ export const SIGNAL = {
 export type Tone = keyof typeof SIGNAL;
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-2xl border border-line bg-card p-4', className)}>{children}</div>;
+  return <div className={cx('rounded-2xl border border-line bg-card p-4 shadow-[0_10px_30px_-18px_rgb(27_79_163/0.35)]', className)}>{children}</div>;
 }
 
 export function PageHeader({ title, lede, action }: { title: string; lede?: string; action?: ReactNode }) {
@@ -64,8 +64,8 @@ export function Button({
       {...props}
       className={cx(
         'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-        variant === 'primary' && 'bg-ink text-paper hover:bg-ink/85',
-        variant === 'ghost' && 'border border-line bg-card text-ink hover:border-fog',
+        variant === 'primary' && 'btn-ice text-white',
+        variant === 'ghost' && 'border border-line bg-card text-ink hover:border-ice/50 hover:bg-frost/40',
         variant === 'danger' && 'border border-stop/50 text-stop hover:bg-stop/10',
         variant === 'quiet' && 'text-muted hover:text-ink',
         className,
@@ -105,7 +105,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 const inputClass =
-  'w-full min-h-10 rounded-xl border border-line bg-card px-3 py-2 text-base text-ink placeholder:text-muted/60 outline-none focus:border-ink';
+  'w-full min-h-10 rounded-xl border border-line bg-card px-3 py-2 text-base text-ink placeholder:text-muted/60 outline-none transition-[border-color,box-shadow] focus:border-ice focus:ring-3 focus:ring-ice/15';
 
 export const Input = (props: InputHTMLAttributes<HTMLInputElement>) => (
   <input {...props} className={cx(inputClass, props.className)} />
@@ -132,7 +132,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: keyof typeof tone
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-2xl border border-dashed border-line p-5 text-center text-sm text-muted">{children}</div>;
+  return <div className="rounded-2xl border border-dashed border-fog/60 bg-white/50 p-5 text-center text-sm text-muted">{children}</div>;
 }
 
 export function ErrorNote({ message }: { message?: string | null }) {

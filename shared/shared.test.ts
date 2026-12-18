@@ -366,3 +366,22 @@ test('air: PM2.5 to India AQI follows the national breakpoints', async () => {
   assert.equal(aqiFromPm25(105), 250);
   assert.equal(aqiFromPm25(900), 500);
 });
+
+import { findTimers, prettyNumber, scaleAmount, servingCount } from './kitchen.ts';
+
+test('timers are found in spoken steps', () => {
+  assert.deepEqual(findTimers('Bhuno 8-10 minute tak, phir dhak do'), [{ label: '8-10 minute', seconds: 600 }]);
+  assert.equal(findTimers('das minat pakao')[0].seconds, 600);
+  assert.equal(findTimers('Simmer for 1 hour')[0].seconds, 3600);
+  assert.equal(findTimers('Add 2 cups of milk').length, 0);
+});
+
+test('amounts scale and keep their units', () => {
+  assert.equal(scaleAmount('1 1/2 cups', 2), '3 cups');
+  assert.equal(scaleAmount('½ kg', 3), '1½ kg');
+  assert.equal(scaleAmount('2-3 tbsp', 2), '4–6 tbsp');
+  assert.equal(scaleAmount('thoda sa', 2), 'thoda sa');
+  assert.equal(scaleAmount('1 kg', 2), '2 kg');
+  assert.equal(prettyNumber(0.333), '⅓');
+  assert.equal(servingCount('serves 4 people'), 4);
+});

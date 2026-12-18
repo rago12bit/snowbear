@@ -201,7 +201,7 @@ export function MapView({
         <CircleMarker
           center={[picked.lat, picked.lon]}
           radius={10}
-          pathOptions={{ color: '#1f2a37', weight: 2, dashArray: '4 3', fillOpacity: 0.1 }}
+          pathOptions={{ color: '#0f2140', weight: 2, dashArray: '4 3', fillOpacity: 0.1 }}
         />
       )}
     </MapContainer>

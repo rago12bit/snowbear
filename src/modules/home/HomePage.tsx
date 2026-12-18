@@ -107,49 +107,51 @@ export function HomePage({ goTo }: PageProps) {
   ];
 
   return (
-    <div className="polar relative flex min-h-full flex-1 flex-col overflow-hidden bg-[#0b2747] text-[#eef7ff]">
-      <section className="relative h-[46vh] min-h-[300px] shrink-0 lg:h-[54vh]">
-        <PolarScene className="absolute inset-0" />
-        <div className="polar-rise relative mx-auto w-full max-w-5xl px-5 pt-7 lg:px-10 lg:pt-12">
-          <p className="text-sm text-[#b9d8f2]">{stamp}</p>
-          <h1 className="board mt-1 text-4xl lg:text-[64px]">{greeting}</h1>
-          <p className="mt-2 max-w-md text-base text-[#cfe4f6] lg:text-lg">
-            {t('A calmer winter: trains through fog, air you can play in, recipes and warm clothes.', 'सुकून भरी सर्दी: कोहरे में ट्रेन, खेलने लायक हवा, रेसिपी और गर्म कपड़े।')}
-          </p>
-        </div>
+    <div className="relative flex min-h-full flex-1 flex-col">
+      <section className="polar-rise relative mx-auto w-full max-w-5xl px-5 pt-8 lg:px-10 lg:pt-14">
+        <p className="text-sm font-medium text-ice-deep">{stamp}</p>
+        <h1 className="board mt-1 text-4xl text-ink sm:text-[56px] lg:text-[72px]">{greeting}</h1>
+        <p className="mt-3 max-w-[46ch] text-base text-muted lg:text-lg">
+          {t('A calmer winter: trains through fog, air you can play in, recipes and warm clothes.', 'सुकून भरी सर्दी: कोहरे में ट्रेन, खेलने लायक हवा, रेसिपी और गर्म कपड़े।')}
+        </p>
       </section>
 
-      <section className="relative mx-auto -mt-10 w-full max-w-5xl flex-1 px-4 pb-10 lg:-mt-16 lg:px-10">
+      <section className="relative z-10 mx-auto mt-8 w-full max-w-5xl px-4 lg:mt-10 lg:px-10">
         <h2 className="sr-only">{t('Where to?', 'कहाँ जाना है?')}</h2>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-x-3 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
           {cards.map((c, i) => (
-            <li key={c.tab} className="polar-card min-w-0" style={{ animationDelay: `${120 + i * 70}ms` }}>
+            <li key={c.tab} className="polar-card snowcap min-w-0" style={{ animationDelay: `${120 + i * 70}ms` }}>
               <button
                 type="button"
                 onClick={() => goTo(c.tab)}
                 className={cx(
-                  'group flex h-full w-full items-start gap-3.5 rounded-2xl border border-white/15 bg-white/[0.07] p-4 text-left backdrop-blur-md',
-                  'transition-[transform,background-color,border-color] duration-300 ease-out hover:-translate-y-0.5 hover:border-white/35 hover:bg-white/[0.12]',
-                  'focus-visible:outline-white',
+                  'group flex h-full w-full items-start gap-3.5 rounded-2xl border border-white bg-white/80 p-4 text-left backdrop-blur-md',
+                  'shadow-[0_14px_34px_-20px_rgb(27_79_163/0.55)] transition-[transform,box-shadow,background-color] duration-300 ease-out',
+                  'hover:-translate-y-1 hover:bg-white hover:shadow-[0_20px_40px_-20px_rgb(27_79_163/0.6)]',
                 )}
               >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-b from-white/90 to-[#cfe4f6] text-[#123a63] shadow-[inset_0_-2px_0_rgb(18_58_99/0.15)]">
+                <span className="btn-ice grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white">
                   <c.Icon size={22} strokeWidth={2} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="board block text-2xl text-white">{c.name}</span>
-                  <span className="mt-0.5 block text-sm text-[#b9d8f2]">{c.about}</span>
-                  <span className="mt-2.5 flex items-center gap-2 text-sm font-medium text-white">
+                  <span className="board block text-2xl text-ink">{c.name}</span>
+                  <span className="mt-0.5 block text-sm text-muted">{c.about}</span>
+                  <span className="mt-2.5 flex items-center gap-2 text-sm font-medium text-ink">
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c.tone === 'neutral' ? '#9fb6c9' : SIGNAL[c.tone], boxShadow: c.tone === 'neutral' ? undefined : `0 0 10px ${SIGNAL[c.tone]}` }} />
                     <span className="min-w-0 truncate">{c.status}</span>
                   </span>
                 </span>
-                <ChevronRight size={20} className="mt-3 shrink-0 text-[#9fc3e2] transition-transform duration-300 group-hover:translate-x-0.5" />
+                <ChevronRight size={20} className="mt-3 shrink-0 text-ice transition-transform duration-300 group-hover:translate-x-0.5" />
               </button>
             </li>
           ))}
         </ul>
       </section>
+
+      {/* The ground: grows to fill whatever height is left, bears along the bottom. */}
+      <div className="relative -mt-4 min-h-[200px] flex-1 sm:min-h-[250px] lg:min-h-[300px]">
+        <PolarScene className="absolute inset-x-0 bottom-0 h-[210px] w-full sm:h-[280px] lg:h-[340px]" />
+      </div>
     </div>
   );
 }
