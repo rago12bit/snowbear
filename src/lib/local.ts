@@ -3,7 +3,7 @@
 // seeded with sample data. Nothing leaves the browser; a reload resets it.
 
 import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
-import { assessGround, cleanestHours, haversineKm, type Reading } from '../../shared/air';
+import { assessGround, categorise, cleanestHours, haversineKm, type Reading } from '../../shared/air';
 import { flagVagueness, type StructuredRecipe } from '../../shared/recipe';
 import { structureFromText } from '../../shared/recipe-rules';
 import { buildAirForecast, type FogPoint } from '../../shared/forecast';
@@ -204,8 +204,49 @@ const SAMPLE_RECIPE: StructuredRecipe = {
   ],
 };
 
+const SAMPLE_SAAG: StructuredRecipe = {
+  title: 'Sarson ka saag',
+  servings: '6',
+  ingredients: [
+    { item: 'Mustard greens, washed and chopped', amount: '1 kg' },
+    { item: 'Spinach', amount: '250 g' },
+    { item: 'Bathua', amount: 'ek mutthi' },
+    { item: 'Makki ka atta', amount: '2 tablespoons' },
+    { item: 'Green chillies', amount: '3' },
+    { item: 'Ginger and garlic', amount: 'thoda sa' },
+    { item: 'White butter', amount: 'jitna mann ho' },
+    { item: 'Salt', amount: 'swaad anusaar' },
+  ],
+  steps: [
+    { order: 1, instruction: 'Boil the greens with chillies and a little water until completely soft.', cues: ['Stems press flat between your fingers', 'Water has gone dark green'], askTheCook: [] },
+    { order: 2, instruction: 'Mash the greens with a wooden ghotni; leave some texture.', cues: ['Coarse, not a smooth paste'], askTheCook: [] },
+    { order: 3, instruction: 'Whisk in makki ka atta and simmer, stirring, to thicken.', cues: ['No raw-flour smell', 'Saag coats the back of the ladle'], askTheCook: [] },
+    { order: 4, instruction: 'Temper ginger and garlic in ghee and pour over.', cues: ['Garlic just golden at the edges'], askTheCook: ['thoda sa'] },
+    { order: 5, instruction: 'Serve with a lump of white butter on top.', cues: [], askTheCook: ['jitna mann ho'] },
+  ],
+};
+
+const SAMPLE_CHAI: StructuredRecipe = {
+  title: 'Adrak wali chai',
+  servings: '2',
+  ingredients: [
+    { item: 'Water', amount: '1 cup' },
+    { item: 'Milk', amount: '1 cup' },
+    { item: 'Ginger, crushed', amount: 'ek inch' },
+    { item: 'Tea leaves', amount: '2 teaspoons' },
+    { item: 'Sugar', amount: 'andaaz se' },
+  ],
+  steps: [
+    { order: 1, instruction: 'Boil the water with the crushed ginger.', cues: ['Water turns pale yellow and smells sharp'], askTheCook: [] },
+    { order: 2, instruction: 'Add tea leaves and sugar and boil one minute.', cues: ['Deep brown'], askTheCook: ['andaaz se'] },
+    { order: 3, instruction: 'Pour in the milk and let it rise twice before straining.', cues: ['It climbs the pan; lower the flame and let it settle, then again'], askTheCook: [] },
+  ],
+};
+
 function seed() {
   if (table('Trip').length) return;
+
+  // ---- Fog Watch: one connection already lost, one tight, one easy ----
   insert('Trip', {
     label: 'Home for the holidays',
     first: { trainNo: '12560', from: 'New Delhi', to: 'Kanpur Central', scheduledDep: at(-240), scheduledArr: at(70), delayMin: 40, delayUpdatedAt: at(-12) },
@@ -218,6 +259,14 @@ function seed() {
     active: true,
   });
   insert('Trip', {
+    label: 'Back to campus',
+    first: { trainNo: '14235', from: 'Varanasi Jn', to: 'Lucknow', scheduledDep: at(-150), scheduledArr: at(150), delayMin: 20, delayUpdatedAt: at(-45) },
+    second: { trainNo: '12229', from: 'Lucknow', to: 'Moradabad', scheduledDep: at(205), scheduledArr: at(520) },
+    transferMin: 20,
+    alternatives: [{ trainNo: '12583', scheduledDep: at(330) }],
+    active: true,
+  });
+  insert('Trip', {
     label: 'Weekend trip',
     first: { trainNo: '12002', from: 'New Delhi', to: 'Agra Cantt', scheduledDep: at(600), scheduledArr: at(720), delayMin: 0, delayUpdatedAt: at(-2) },
     second: { trainNo: '12180', from: 'Agra Cantt', to: 'Jaipur', scheduledDep: at(780), scheduledArr: at(1000) },
@@ -226,26 +275,58 @@ function seed() {
     active: true,
   });
 
+  // ---- Clear Air: three grounds across the city ----
   insert('Ground', { name: 'North Campus ground', lat: 28.6880, lon: 77.2100 });
   insert('Ground', { name: 'Lodhi Garden lawn', lat: 28.5933, lon: 77.2197 });
   insert('Ground', { name: 'Dwarka Sector 11', lat: 28.5921, lon: 77.0460 });
   refreshAir();
 
+  // ---- Kitchen: two written up, one still being written up ----
   insert('Recipe', { title: 'Gajar ka halwa', cook: 'Dadi', status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_RECIPE)) });
+  insert('Recipe', { title: 'Adrak wali chai', cook: 'Papa', status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_CHAI)) });
+  const saag = insert('Recipe', { title: 'Sarson ka saag', cook: 'Nani', status: 'TRANSCRIBING' });
+  setTimeout(() => patch('Recipe', { id: saag.id, status: 'STRUCTURING' }), 6000);
+  setTimeout(() => {
+    patch('Recipe', { id: saag.id, status: 'READY', recipe: JSON.stringify(flagVagueness(SAMPLE_SAAG)) });
+    insert('Alert', { source: 'kitchen', title: "Nani's sarson ka saag is written up", body: '2 amounts to ask her about: thoda sa, jitna mann ho.', refId: saag.id, read: false });
+  }, 14000);
 
+  // ---- Blanket Run: three drop-off points, three shelters, one run under way ----
   const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433 });
   const p2 = insert('CollectionPoint', { name: 'College gate, North Campus', lat: 28.6889, lon: 77.2095 });
+  const p3 = insert('CollectionPoint', { name: 'Gurudwara, Rajouri Garden', lat: 28.6415, lon: 77.1209 });
   const s1 = insert('Shelter', { name: 'Night shelter, Sarai Kale Khan', lat: 28.5890, lon: 77.2580 });
   const s2 = insert('Shelter', { name: 'Night shelter, Kashmere Gate', lat: 28.6675, lon: 77.2286 });
-  insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 25, status: 'AVAILABLE' });
-  insert('Bundle', { pointId: p1.id, kind: 'jacket', quantity: 12, status: 'AVAILABLE' });
-  insert('Bundle', { pointId: p2.id, kind: 'blanket', quantity: 18, status: 'AVAILABLE' });
-  insert('Bundle', { pointId: p2.id, kind: 'socks', quantity: 40, status: 'CLAIMED', claimedBy: 'another-volunteer', claimedAt: at(-30) });
-  insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 0 });
+  const s3 = insert('Shelter', { name: 'Night shelter, Uttam Nagar', lat: 28.6219, lon: 77.0590 });
+  const n1 = insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 12 });
   insert('Need', { shelterId: s2.id, kind: 'blanket', quantity: 15, fulfilled: 0 });
-  insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0 });
+  const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0 });
+  insert('Need', { shelterId: s3.id, kind: 'sweater', quantity: 20, fulfilled: 20 });
+  insert('Need', { shelterId: s3.id, kind: 'cap', quantity: 25, fulfilled: 0 });
+  insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 25, status: 'AVAILABLE' });
+  insert('Bundle', { pointId: p1.id, kind: 'jacket', quantity: 6, status: 'AVAILABLE' });
+  insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 12, status: 'DELIVERED', claimedBy: 'another-volunteer', needId: n1.id });
+  insert('Bundle', { pointId: p2.id, kind: 'blanket', quantity: 18, status: 'AVAILABLE' });
+  insert('Bundle', { pointId: p2.id, kind: 'jacket', quantity: 6, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: at(-18), needId: n3.id });
+  insert('Bundle', { pointId: p2.id, kind: 'socks', quantity: 40, status: 'CLAIMED', claimedBy: 'another-volunteer', claimedAt: at(-30) });
+  insert('Bundle', { pointId: p3.id, kind: 'cap', quantity: 30, status: 'AVAILABLE' });
+  insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 20, status: 'DELIVERED', claimedBy: 'another-volunteer' });
 
   checkTrips();
+
+  // Alerts from the other parts of the app, the way the background jobs word them.
+  const worst = table('Ground')
+    .map((g) => ({ id: g.id as string, name: g.name as string, pm25: JSON.parse(g.latest ?? 'null')?.pm25 as number | undefined }))
+    .filter((g) => g.pm25 != null)
+    .sort((a, b) => b.pm25! - a.pm25!)[0];
+  if (worst) {
+    const pm = worst.pm25!;
+    const band = categorise(pm).toLowerCase();
+    insert('Alert', pm > 90
+      ? { source: 'air', title: `Smog at ${worst.name}`, body: `PM2.5 is ${pm}, ${band}. Check the cleaner hours before heading out.`, refId: worst.id, read: false }
+      : { source: 'air', title: 'The air has cleared for now', body: `Even ${worst.name} is at ${pm}, ${band}. A good window to get outside.`, refId: worst.id, read: false });
+  }
+  insert('Alert', { source: 'relief', title: 'Kashmere Gate is short of blankets', body: '15 blankets needed tonight; 43 are waiting at drop-off points.', refId: s2.id, read: false });
 }
 
 /** Pretend upload: keep the file in memory and walk the recipe through its stages. */
