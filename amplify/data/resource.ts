@@ -2,6 +2,7 @@ import { a, defineData, type ClientSchema } from '@aws-amplify/backend';
 import { fogCheck } from '../functions/fog-check/resource';
 import { airSync } from '../functions/air-sync/resource';
 import { recipeAgent } from '../functions/recipe-agent/resource';
+import { recipeStart } from '../functions/recipe-start/resource';
 
 const schema = a
   .schema({
@@ -32,6 +33,8 @@ const schema = a
         lastLevel: a.ref('RiskLevel'),
         lastMessage: a.string(),
         checkedAt: a.datetime(),
+        // Declared so updates made by background jobs carry it and reach the owner's live subscription.
+        owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
 
@@ -43,6 +46,8 @@ const schema = a
         body: a.string(),
         refId: a.id(),
         read: a.boolean().default(false),
+        // Declared so background jobs can address an alert to a trip's owner.
+        owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
 
@@ -59,6 +64,7 @@ const schema = a
         /** Raw station readings used for the latest assessment */
         readings: a.json(),
         latestAt: a.datetime(),
+        owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
 
@@ -72,6 +78,7 @@ const schema = a
         /** StructuredRecipe from shared/recipe.ts */
         recipe: a.json(),
         error: a.string(),
+        owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
 
@@ -109,6 +116,8 @@ const schema = a
         status: a.enum(['AVAILABLE', 'CLAIMED', 'DELIVERED']),
         claimedBy: a.string(),
         claimedAt: a.datetime(),
+        /** The shelter need this pickup is for, when claimed from a suggestion. */
+        needId: a.id(),
       })
       .authorization((allow) => [allow.authenticated().to(['read']), allow.owner()]),
 
@@ -127,7 +136,7 @@ const schema = a
     // Claims go through a conditional write so two volunteers can't take the same bundle.
     claimBundle: a
       .mutation()
-      .arguments({ bundleId: a.id().required() })
+      .arguments({ bundleId: a.id().required(), needId: a.id() })
       .returns(a.ref('Bundle'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './claimBundle.js' })),
@@ -136,9 +145,26 @@ const schema = a
       .arguments({ bundleId: a.id().required(), delivered: a.boolean() })
       .returns(a.ref('Bundle'))
       .authorization((allow) => [allow.authenticated()])
-      .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './releaseBundle.js' })),
+      // Delivering also counts the bundle toward the shelter need it was claimed for.
+      .handler([
+        a.handler.custom({ dataSource: a.ref('Bundle'), entry: './releaseBundle.js' }),
+        a.handler.custom({ dataSource: a.ref('Need'), entry: './fulfilNeed.js' }),
+      ]),
+
+    // Starts transcription after an upload; failures mark the recipe FAILED and reach the app.
+    startRecipe: a
+      .mutation()
+      .arguments({ recipeId: a.id().required() })
+      .returns(a.boolean())
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(recipeStart)),
   })
-  .authorization((allow) => [allow.resource(fogCheck), allow.resource(airSync), allow.resource(recipeAgent)]);
+  .authorization((allow) => [
+    allow.resource(fogCheck),
+    allow.resource(airSync),
+    allow.resource(recipeAgent),
+    allow.resource(recipeStart),
+  ]);
 
 export type Schema = ClientSchema<typeof schema>;
 

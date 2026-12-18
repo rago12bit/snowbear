@@ -4,7 +4,7 @@ import { GetTranscriptionJobCommand, TranscribeClient } from '@aws-sdk/client-tr
 import { Agent, BedrockModel } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { flagVagueness, segmentsFromTranscribe, type StructuredRecipe } from '../../../shared/recipe';
-import { dataClient } from '../data-client';
+import { dataClient, must } from '../data-client';
 
 const s3 = new S3Client();
 const transcribe = new TranscribeClient();
@@ -54,12 +54,15 @@ export const handler: EventBridgeHandler<'Transcribe Job State Change', JobState
   const client = await dataClient();
 
   if (status === 'FAILED') {
-    await client.models.Recipe.update({ id: recipeId, status: 'FAILED', error: event.detail.FailureReason ?? 'Transcription failed' });
+    await must(
+      client.models.Recipe.update({ id: recipeId, status: 'FAILED', error: event.detail.FailureReason ?? 'Transcription failed' }),
+      'mark failed',
+    );
     return;
   }
 
   try {
-    await client.models.Recipe.update({ id: recipeId, status: 'STRUCTURING' });
+    await must(client.models.Recipe.update({ id: recipeId, status: 'STRUCTURING' }), 'mark structuring');
 
     const job = await transcribe.send(new GetTranscriptionJobCommand({ TranscriptionJobName: jobName }));
     const uri = new URL(job.TranscriptionJob!.Transcript!.TranscriptFileUri!);
@@ -81,14 +84,16 @@ export const handler: EventBridgeHandler<'Transcribe Job State Change', JobState
     const result = await agent.invoke(`Transcript:\n${timed}`);
     const recipe = flagVagueness(result.structuredOutput as StructuredRecipe);
 
-    await client.models.Recipe.update({
-      id: recipeId,
-      status: 'READY',
-      recipe: JSON.stringify(recipe),
-      error: null,
-    });
+    await must(
+      client.models.Recipe.update({ id: recipeId, status: 'READY', recipe: JSON.stringify(recipe), error: null }),
+      'save recipe',
+    );
   } catch (err) {
     console.error(err);
-    await client.models.Recipe.update({ id: recipeId, status: 'FAILED', error: String(err) });
+    const message = err instanceof Error ? err.message : String(err);
+    await must(
+      client.models.Recipe.update({ id: recipeId, status: 'FAILED', error: `Couldn't write up the recipe: ${message}` }),
+      'mark failed',
+    );
   }
 };

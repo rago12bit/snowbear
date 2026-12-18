@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { suggestPickups, type ItemKind } from '../../../shared/relief';
+import { remainingNeed, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText, type Model } from '../../lib/amplify';
 import { MapView } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
@@ -48,15 +48,25 @@ export function ReliefPage(_: PageProps) {
   const pointName = (id: string) => points.find((p) => p.id === id)?.name ?? 'Unknown point';
   const shelterName = (id: string) => shelters.find((s) => s.id === id)?.name ?? 'Unknown shelter';
 
-  const suggestions = useMemo(
+  const plainBundles: PlainBundle[] = useMemo(
     () =>
-      suggestPickups(
-        bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE' })),
-        needs.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 })),
-        points,
-        shelters,
-      ),
-    [bundles, needs, points, shelters],
+      bundles.map((b) => ({
+        id: b.id,
+        pointId: b.pointId,
+        kind: b.kind as ItemKind,
+        quantity: b.quantity,
+        status: b.status ?? 'AVAILABLE',
+        needId: b.needId,
+      })),
+    [bundles],
+  );
+  const plainNeeds: PlainNeed[] = useMemo(
+    () => needs.map((n) => ({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 })),
+    [needs],
+  );
+  const suggestions = useMemo(
+    () => suggestPickups(plainBundles, plainNeeds, points, shelters),
+    [plainBundles, plainNeeds, points, shelters],
   );
 
   const act = async (fn: () => Promise<{ errors?: unknown }>) => {
@@ -64,7 +74,7 @@ export function ReliefPage(_: PageProps) {
     setError(errors ? errorText(errors) : null);
     await reload();
   };
-  const claim = (id: string) => act(() => client.mutations.claimBundle({ bundleId: id }));
+  const claim = (id: string, needId?: string) => act(() => client.mutations.claimBundle({ bundleId: id, needId }));
   const release = (id: string, delivered = false) => act(() => client.mutations.releaseBundle({ bundleId: id, delivered }));
 
   const pins = [
@@ -73,6 +83,10 @@ export function ReliefPage(_: PageProps) {
   ];
 
   const open = bundles.filter((b) => b.status !== 'DELIVERED');
+  const mine = bundles.filter((b) => b.status === 'CLAIMED' && b.claimedBy === me);
+  const delivered = bundles.filter((b) => b.status === 'DELIVERED');
+  const openNeeds = plainNeeds.filter((n) => n.quantity - n.fulfilled > 0);
+  const needFor = (id?: string | null) => plainNeeds.find((n) => n.id === id);
 
   return (
     <>
@@ -90,10 +104,39 @@ export function ReliefPage(_: PageProps) {
             </p>
           </Card>
 
+          {mine.length > 0 && (
+            <section>
+              <h2 className="mb-2 font-display text-xl">Your pickups</h2>
+              <div className="space-y-2">
+                {mine.map((b) => {
+                  const need = needFor(b.needId);
+                  return (
+                    <Card key={b.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>{b.quantity} {b.kind}s</strong> from {pointName(b.pointId)}
+                        {need ? <> → {shelterName(need.shelterId)}</> : null}
+                      </span>
+                      <span className="flex gap-2">
+                        <Button variant="ghost" onClick={() => release(b.id)}>Release</Button>
+                        <Button onClick={() => release(b.id, true)}>Delivered</Button>
+                      </span>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <section>
             <h2 className="mb-2 font-display text-xl">Suggested pickups</h2>
             {suggestions.length === 0 ? (
-              <Empty>Nothing to match yet. Add a shelter's needs and some bundles.</Empty>
+              <Empty>
+                {openNeeds.length === 0
+                  ? 'No open shelter requests right now.'
+                  : openNeeds.every((n) => remainingNeed(n, plainBundles) === 0)
+                    ? 'Every open request already has a pickup on the way.'
+                    : 'No donated items match the open requests yet.'}
+              </Empty>
             ) : (
               <div className="space-y-2">
                 {suggestions.map((s) => {
@@ -104,7 +147,7 @@ export function ReliefPage(_: PageProps) {
                         <strong>{s.quantity} {s.kind}s</strong> from {s.pointName} → {s.shelterName}
                         <span className="ml-2 text-sm text-muted">{s.distanceKm} km</span>
                       </span>
-                      {b.status === 'AVAILABLE' && <Button onClick={() => claim(s.bundleId)}>Claim</Button>}
+                      {b.status === 'AVAILABLE' && <Button onClick={() => claim(s.bundleId, s.needId)}>Claim</Button>}
                     </Card>
                   );
                 })}
@@ -114,8 +157,13 @@ export function ReliefPage(_: PageProps) {
 
           <section>
             <h2 className="mb-2 font-display text-xl">All bundles</h2>
+            {delivered.length > 0 && (
+              <p className="mb-2 text-sm text-pine">
+                {delivered.reduce((n, b) => n + b.quantity, 0)} items delivered so far.
+              </p>
+            )}
             {open.length === 0 ? (
-              <Empty>No bundles logged yet.</Empty>
+              <Empty>{bundles.length === 0 ? 'No bundles logged yet.' : 'Nothing waiting for pickup.'}</Empty>
             ) : (
               <div className="space-y-2">
                 {open.map((b) => (
@@ -143,15 +191,31 @@ export function ReliefPage(_: PageProps) {
 
           <section>
             <h2 className="mb-2 font-display text-xl">Shelter needs</h2>
-            {needs.length === 0 ? (
+            {plainNeeds.length === 0 ? (
               <Empty>No requests yet.</Empty>
             ) : (
               <ul className="space-y-1 text-sm">
-                {needs.map((n) => (
-                  <li key={n.id}>
-                    {shelterName(n.shelterId)} needs <strong>{n.quantity - (n.fulfilled ?? 0)} {n.kind}s</strong>
-                  </li>
-                ))}
+                {plainNeeds.map((n) => {
+                  const stillNeeded = Math.max(0, n.quantity - n.fulfilled);
+                  const uncovered = remainingNeed(n, plainBundles);
+                  return (
+                    <li key={n.id}>
+                      {stillNeeded === 0 ? (
+                        <>
+                          {shelterName(n.shelterId)}: {n.quantity} {n.kind}s <Badge tone="safe">fully delivered</Badge>
+                        </>
+                      ) : (
+                        <>
+                          {shelterName(n.shelterId)} needs <strong>{stillNeeded} {n.kind}s</strong>
+                          {n.fulfilled > 0 && <span className="text-muted"> ({n.fulfilled} delivered)</span>}
+                          {uncovered < stillNeeded && (
+                            <span className="ml-2"><Badge tone="tight">{stillNeeded - uncovered} on the way</Badge></span>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

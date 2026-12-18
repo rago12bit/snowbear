@@ -1,5 +1,5 @@
 import { assessGround, cleanestHours, haversineKm, type HourlyPoint, type Reading } from '../../../shared/air';
-import { dataClient, listAll } from '../data-client';
+import { dataClient, listAll, must } from '../data-client';
 
 const API = 'https://api.openaq.org/v3';
 const PM25 = 2; // OpenAQ parameter id for PM2.5
@@ -97,13 +97,16 @@ export const handler = async (): Promise<boolean> => {
       const assessment = assessGround(readings, now);
       const history = nearestSensor ? await hoursFor(nearestSensor) : [];
 
-      await client.models.Ground.update({
-        id: g.id,
-        latest: JSON.stringify(assessment),
-        readings: JSON.stringify(readings),
-        cleanestHours: JSON.stringify(cleanestHours(history)),
-        latestAt: now.toISOString(),
-      });
+      await must(
+        client.models.Ground.update({
+          id: g.id,
+          latest: JSON.stringify(assessment),
+          readings: JSON.stringify(readings),
+          cleanestHours: JSON.stringify(cleanestHours(history)),
+          latestAt: now.toISOString(),
+        }),
+        'update ground',
+      );
     } catch (err) {
       console.error(`air sync failed for ground ${g.id}`, err);
     }
