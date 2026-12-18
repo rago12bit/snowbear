@@ -4,6 +4,7 @@ import { getAmplifyDataClientConfig } from '@aws-amplify/backend/function/runtim
 import type { Schema } from '../data/resource';
 
 type Client = ReturnType<typeof generateClient<Schema>>;
+export type DataClient = Client;
 let client: Client | undefined;
 
 /** IAM-authorised data client for functions granted access in the schema. */

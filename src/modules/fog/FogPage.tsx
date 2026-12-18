@@ -1,6 +1,7 @@
 import { useScrub } from '../../lib/scrub';
+import { usePush } from '../../lib/push';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
@@ -145,6 +146,8 @@ export function FogPage(_: PageProps) {
         {t('Two trains, one change. Know early if fog will cost you the connection.', 'दो ट्रेनें, एक बदलाव। पहले से जानिए कि कोहरे से कनेक्शन तो नहीं छूटेगा।')}
       </p>
 
+      {!localMode && active.length > 0 && <AlertSwitch />}
+
       <div className="mt-5 divide-y divide-line">
         {active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
         {active.map(({ trip, live }) => (
@@ -265,6 +268,37 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
         )
       : t(`Only ${chance} chance, and no later train saved for this route`, `सिर्फ़ ${chance} संभावना, और इस रास्ते के लिए बाद की कोई ट्रेन सेव नहीं है`),
   };
+}
+
+/** Turn push alerts on or off for this device. */
+function AlertSwitch() {
+  const t = useT();
+  const { state, error, turnOn, turnOff } = usePush();
+  if (state === 'unsupported') return null;
+  const on = state === 'on';
+  return (
+    <div className="mt-4 rounded-2xl border border-line bg-card px-3.5 py-3">
+      <div className="flex items-center gap-3">
+        <span className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-full', on ? 'bg-go/15 text-go' : 'bg-frost text-ice-deep')}>
+          {state === 'blocked' ? <BellOff size={17} /> : <Bell size={17} />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{on ? t('Alerts are on for this device', 'इस डिवाइस पर अलर्ट चालू हैं') : t('Get alerts on this device', 'इस डिवाइस पर अलर्ट पाएँ')}</p>
+          <p className="text-xs text-muted">
+            {state === 'blocked'
+              ? t('Notifications are blocked for this site. Allow them in your browser settings, then come back.', 'इस साइट के लिए नोटिफ़िकेशन बंद हैं। ब्राउज़र सेटिंग में चालू करें।')
+              : t("A notification when a connection gets tight, even with the app closed. Checked every 5 minutes; a blip doesn't count.", 'कनेक्शन तंग होने पर नोटिफ़िकेशन, ऐप बंद होने पर भी।')}
+          </p>
+        </div>
+        {state !== 'blocked' && (
+          <Button variant={on ? 'quiet' : 'primary'} className="!min-h-9 shrink-0" disabled={state === 'working'} onClick={on ? turnOff : turnOn}>
+            {state === 'working' ? t('One moment', 'एक पल') : on ? t('Turn off', 'बंद करें') : t('Turn on', 'चालू करें')}
+          </Button>
+        )}
+      </div>
+      <ErrorNote message={error} />
+    </div>
+  );
 }
 
 const MIN = 60_000;

@@ -303,3 +303,124 @@ export function shouldAlert(previous: RiskLevel | undefined, current: RiskLevel)
   if (current === 'safe') return false;
   return previous === undefined || RANK[current] > RANK[previous];
 }
+
+// ---------- When to tell the rider ----------
+//
+// Train updates arrive in fits and starts, so a connection near a threshold can
+// bounce between levels from one check to the next. Alerting on every bounce
+// trains people to ignore alerts. This follows the usual alarm-management
+// practice (ISA-18.2 / EEMUA 191: deadband, on-delay, re-alarm on real change):
+// - a deadband: a level is entered at its threshold but only left once the
+//   chance is clearly past it again;
+// - an on-delay: a worse level must hold on two checks in a row, unless it's far
+//   past the line or the first train is nearly in, when waiting costs the rider
+//   time to act on plan B;
+// - re-alert at the same level only on a real further drop;
+// - one "back on track" message once it has clearly recovered.
+
+/** What was last said to the rider about a trip, kept between checks. */
+export interface AlertMemory {
+  /** The level the rider was last told about. */
+  told: RiskLevel;
+  /** The chance of making the connection when they were told. */
+  toldChance?: number;
+  toldAt?: string;
+  /** A worse level seen on the last check but not yet confirmed. */
+  pending?: RiskLevel;
+}
+
+export interface AlertToSend {
+  kind: 'worse' | 'dropped' | 'recovered';
+  title: string;
+  body: string;
+}
+
+/** How far past a threshold the chance must come back before the level is left. */
+const DEADBAND = 0.05;
+/** The direct-train deadband, in minutes. */
+const DIRECT_DEADBAND_MIN = 10;
+/** Far enough past a threshold to alert at once. */
+const CLEAR_MARGIN = 0.1;
+/** A further drop at the same level worth a new alert. */
+const REALERT_DROP = 0.2;
+/** Inside this many minutes of the first train's arrival, don't wait for confirmation. */
+const NO_WAIT_MIN = 45;
+
+/** The level, with a deadband around the thresholds relative to what the rider was told. */
+function steadyLevel(result: ConnectionAssessment, told: RiskLevel): RiskLevel {
+  const c = result.makeChance;
+  if (c === undefined) {
+    // Direct trains: the same deadband, in minutes late.
+    const { p50, p90 } = result.arrival;
+    if (told === 'missed' && p50 >= DIRECT_LATE_MIN - DIRECT_DEADBAND_MIN) return 'missed';
+    if (told !== 'safe' && result.level === 'safe' && p90 >= DIRECT_DOUBT_MIN - DIRECT_DEADBAND_MIN) return 'tight';
+    return result.level;
+  }
+  if (told === 'missed' && c < LIKELY_MISS + DEADBAND) return 'missed';
+  if (told !== 'safe' && c < SAFE_CHANCE + DEADBAND) return c < LIKELY_MISS ? 'missed' : 'tight';
+  return result.level;
+}
+
+function farPast(result: ConnectionAssessment, level: RiskLevel): boolean {
+  const c = result.makeChance;
+  if (c === undefined) return level === 'missed';
+  return level === 'missed' ? c < LIKELY_MISS - CLEAR_MARGIN : c < SAFE_CHANCE - CLEAR_MARGIN;
+}
+
+/**
+ * Decide whether to alert after a check. Returns what to send, if anything,
+ * and the memory to keep for the next check.
+ */
+export function decideAlert(
+  memory: AlertMemory | null | undefined,
+  result: ConnectionAssessment,
+  trip: { first: Leg; second?: Leg | null },
+  now = new Date(),
+): { send: AlertToSend | null; memory: AlertMemory } {
+  const told = memory?.told ?? 'safe';
+  const level = steadyLevel(result, told);
+  const nowIso = now.toISOString();
+  const direct = !trip.second;
+  const firstIn = Date.parse(trip.first.scheduledArr) + (result.arrival?.p50 ?? trip.first.delayMin ?? 0) * MIN;
+  const nearlyIn = firstIn - now.getTime() < NO_WAIT_MIN * MIN;
+
+  const title = (l: RiskLevel) =>
+    direct ? (l === 'missed' ? 'Train running late' : 'Train may run late') : l === 'missed' ? 'Connection at risk' : 'Connection getting tight';
+
+  // Worse than what they were told: confirm it on a second check unless it's clear-cut or urgent.
+  if (RANK[level] > RANK[told]) {
+    const confirmed = memory?.pending !== undefined && RANK[memory.pending] >= RANK[told] + 1;
+    if (confirmed || farPast(result, level) || nearlyIn) {
+      return {
+        send: { kind: 'worse', title: title(level), body: result.message },
+        memory: { told: level, toldChance: result.makeChance, toldAt: nowIso },
+      };
+    }
+    return { send: null, memory: { ...(memory ?? { told }), pending: level } };
+  }
+
+  // Clearly recovered from a warning.
+  if (level === 'safe' && told !== 'safe') {
+    return {
+      send: { kind: 'recovered', title: direct ? 'Train back on time' : 'Connection back on track', body: result.message },
+      memory: { told: 'safe', toldChance: result.makeChance, toldAt: nowIso },
+    };
+  }
+
+  // Same warning, but a lot less likely to make it than when they were told.
+  if (
+    level !== 'safe' &&
+    level === told &&
+    result.makeChance !== undefined &&
+    memory?.toldChance !== undefined &&
+    memory.toldChance - result.makeChance >= REALERT_DROP
+  ) {
+    return {
+      send: { kind: 'dropped', title: `${title(level)}: now ${Math.round(result.makeChance * 100)}%`, body: result.message },
+      memory: { told: level, toldChance: result.makeChance, toldAt: nowIso },
+    };
+  }
+
+  // Nothing worth saying; an unconfirmed worsening that didn't hold is dropped.
+  return { send: null, memory: { told, toldChance: memory?.toldChance, toldAt: memory?.toldAt } };
+}

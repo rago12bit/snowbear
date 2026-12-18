@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessConnection, predictArrival, shouldAlert, transferDoubt } from './fog.ts';
+import { assessConnection, decideAlert, predictArrival, shouldAlert, transferDoubt, type ConnectionAssessment } from './fog.ts';
 import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds } from './air.ts';
 import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
@@ -484,4 +484,67 @@ test('relief: pickups are planned together, so less driving overall', () => {
   const plan = suggestPickups(bundles, needs, points, shelters, { now });
   const to = Object.fromEntries(plan.map((p) => [p.bundleId, p.needId]));
   assert.deepEqual(to, { a: 'y', b: 'x' });
+});
+
+// ---------- Fog Watch: when to alert ----------
+
+const alertTrip = (arrInMin: number) => ({
+  first: { trainNo: '12560', from: 'BSB', to: 'CNB', scheduledDep: t(-300), scheduledArr: t(arrInMin) },
+  second: { trainNo: '15004', from: 'CNB', to: 'GKP', scheduledDep: t(arrInMin + 40), scheduledArr: t(arrInMin + 400) },
+});
+const checked = (chance: number): ConnectionAssessment => ({
+  level: chance >= 0.85 ? 'safe' : chance >= 0.5 ? 'tight' : 'missed',
+  makeChance: chance,
+  bufferMin: 10,
+  uncertaintyMin: 10,
+  arrival: { p10: 0, p50: 10, p90: 20 },
+  factors: [],
+  message: `${Math.round(chance * 100)}%`,
+});
+
+test('alerts: a worsening must hold for a second check, unless clear-cut', () => {
+  const trip = alertTrip(180);
+  const a = decideAlert(null, checked(0.82), trip, now);
+  assert.equal(a.send, null);
+  assert.equal(a.memory.pending, 'tight');
+  const b = decideAlert(a.memory, checked(0.8), trip, now);
+  assert.equal(b.send?.kind, 'worse');
+  assert.equal(b.memory.told, 'tight');
+  // Far past the line: at once.
+  assert.equal(decideAlert(null, checked(0.6), trip, now).send?.kind, 'worse');
+});
+
+test('alerts: a one-check blip is forgotten', () => {
+  const trip = alertTrip(180);
+  const a = decideAlert(null, checked(0.83), trip, now);
+  const b = decideAlert(a.memory, checked(0.88), trip, now);
+  assert.equal(b.send, null);
+  assert.equal(b.memory.pending, undefined);
+  assert.equal(decideAlert(b.memory, checked(0.83), trip, now).send, null);
+});
+
+test('alerts: near arrival there is no waiting', () => {
+  assert.equal(decideAlert(null, checked(0.82), alertTrip(20), now).send?.kind, 'worse');
+});
+
+test('alerts: no flapping around the line, one all-clear when clearly recovered', () => {
+  const trip = alertTrip(180);
+  let m = decideAlert(null, checked(0.6), trip, now).memory;
+  for (const c of [0.86, 0.84, 0.87, 0.83, 0.88]) {
+    const r = decideAlert(m, checked(c), trip, now);
+    assert.equal(r.send, null, `no alert at ${c}`);
+    m = r.memory;
+  }
+  const back = decideAlert(m, checked(0.93), trip, now);
+  assert.equal(back.send?.kind, 'recovered');
+  assert.equal(decideAlert(back.memory, checked(0.95), trip, now).send, null);
+});
+
+test('alerts: re-alert at the same level only on a real drop', () => {
+  const trip = alertTrip(180);
+  const m = decideAlert(null, checked(0.72), trip, now).memory;
+  assert.equal(decideAlert(m, checked(0.62), trip, now).send, null);
+  const r = decideAlert(m, checked(0.51), trip, now);
+  assert.equal(r.send?.kind, 'dropped');
+  assert.match(r.send!.title, /51%/);
 });

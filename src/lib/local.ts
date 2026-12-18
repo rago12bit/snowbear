@@ -2,7 +2,7 @@
 // missing. Same shapes as the real data client for the calls the app makes,
 // seeded with sample data. Nothing leaves the browser; a reload resets it.
 
-import { assessConnection, shouldAlert, type RiskLevel } from '../../shared/fog';
+import { assessConnection, decideAlert, type AlertMemory } from '../../shared/fog';
 import { categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
 import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
@@ -92,7 +92,9 @@ function checkTrips() {
       alternatives: trip.alternatives ?? [],
       fog,
     });
-    const previous = trip.lastLevel as RiskLevel | undefined;
+    // Journeys from before alert memory: start from the level they were last shown.
+    const memory: AlertMemory | null = trip.alertMemory ? JSON.parse(trip.alertMemory) : trip.lastLevel ? { told: trip.lastLevel } : null;
+    const decision = decideAlert(memory, r, { first: trip.first, second: trip.second }, new Date());
     patch('Trip', {
       id: trip.id,
       lastLevel: r.level,
@@ -100,21 +102,10 @@ function checkTrips() {
       checkedAt: now(),
       fogForecast: JSON.stringify(fog),
       fogCheckedAt: now(),
+      alertMemory: JSON.stringify(decision.memory),
     });
-    if (shouldAlert(previous, r.level)) {
-      insert('Alert', {
-        source: 'fog',
-        title: !trip.second
-          ? r.level === 'missed'
-            ? 'Train running late'
-            : 'Train may run late'
-          : r.level === 'missed'
-            ? 'Connection at risk'
-            : 'Connection getting tight',
-        body: r.message,
-        refId: trip.id,
-        read: false,
-      });
+    if (decision.send) {
+      insert('Alert', { source: 'fog', title: decision.send.title, body: decision.send.body, refId: trip.id, read: false });
     }
   }
   return true;

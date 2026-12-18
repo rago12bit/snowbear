@@ -1,4 +1,4 @@
-import { defineFunction } from '@aws-amplify/backend';
+import { defineFunction, secret } from '@aws-amplify/backend';
 
 export const fogCheck = defineFunction({
   name: 'fog-check',
@@ -8,5 +8,6 @@ export const fogCheck = defineFunction({
   environment: {
     // Optional live status endpoint: GET {url}/{trainNo} -> { delayMin, updatedAt }
     TRAIN_STATUS_URL: '',
+    VAPID_PRIVATE_KEY: secret('VAPID_PRIVATE_KEY'),
   },
 });
