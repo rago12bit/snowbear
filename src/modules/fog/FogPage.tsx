@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, MessageCircle, Plus, RefreshCw, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, MessageCircle, Plus, RefreshCw, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { toInput, tripFog } from './tripInput';
@@ -196,6 +196,7 @@ const PRESETS = [0, 15, 30, 60];
 function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   const t = useT();
   const [preview, setPreview] = useState<number | null>(null);
+  const [ntesCopied, setNtesCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // While dragging "what if", everything on the card answers for that delay.
   const shown = useMemo(() => {
@@ -264,6 +265,25 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
           )}
         </p>
         <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <a
+            className="inline-flex min-h-9 items-center gap-1.5 font-medium underline decoration-line underline-offset-4 hover:decoration-ink"
+            href={NTES_URL}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => {
+              navigator.clipboard?.writeText(trip.first.trainNo).then(() => setNtesCopied(true), () => {});
+            }}
+          >
+            {t(`Check ${trip.first.trainNo} on NTES`, `NTES पर ${trip.first.trainNo} देखें`)}
+            <ExternalLink size={14} aria-hidden />
+          </a>
+          <span className="text-xs text-muted" aria-live="polite">
+            {ntesCopied
+              ? t(`${trip.first.trainNo} copied. Paste it into NTES, then tap the delay above.`, `${trip.first.trainNo} कॉपी हो गया। NTES में पेस्ट करें, फिर ऊपर देरी चुनें।`)
+              : t("Indian Railways' official live running status", 'भारतीय रेल की आधिकारिक लाइव स्थिति')}
+          </span>
+        </p>
         {shown.uncertaintyMin > 0 && preview === null && (
           <p className="mt-2 text-xs text-muted">
             {t(
@@ -293,6 +313,9 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
 }
 
 /** On time, +15, +30, +60 or any number: one row, one height, one border. */
+/** Indian Railways' official running status. It has no link to a single train, so we copy the number. */
+const NTES_URL = 'https://enquiry.indianrail.gov.in/mntes/';
+
 function DelayPicker({ current, onPick }: { current: number | null; onPick: (m: number) => void }) {
   const t = useT();
   const [editing, setEditing] = useState<string | null>(null);
