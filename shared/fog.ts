@@ -292,7 +292,7 @@ function describe(level: RiskLevel, chance: number, bufferMin: number, second: L
 }
 
 const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase();
 
 const capitalise = (s: string) => s[0].toUpperCase() + s.slice(1);
 

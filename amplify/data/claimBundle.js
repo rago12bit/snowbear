@@ -10,6 +10,10 @@ export function request(ctx) {
     set += ', needId = :need';
     values[':need'] = ctx.args.needId;
   }
+  if (ctx.args.claimedFor != null) {
+    set += ', claimedFor = :for';
+    values[':for'] = ctx.args.claimedFor;
+  }
   return {
     operation: 'UpdateItem',
     key: util.dynamodb.toMapValues({ id: ctx.args.bundleId }),

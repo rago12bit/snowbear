@@ -1,9 +1,10 @@
+import { OfflineNote, useLive, type LiveStatus } from '../../lib/live';
 import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
 import { categorise } from '../../../shared/air';
-import { fogLevel, seriesFactor, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
+import { fogLevel, correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
 import { finalStop, toInput, tripFog } from '../fog/tripInput';
@@ -28,9 +29,10 @@ type Layer = 'trains' | 'air' | 'blankets';
 type Focus = Layer | 'all';
 
 export function useWinter() {
-  const [alerts, setAlerts] = useState<Model<'Alert'>[]>([]);
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [grounds, setGrounds] = useState<Ground[]>([]);
+  const alertsLive = useLive<Model<'Alert'>>(() => client.models.Alert.observeQuery(), () => client.models.Alert.list({ limit: 1 }));
+  const tripsLive = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }));
+  const groundsLive = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }));
+  const [reliefStatus, setReliefStatus] = useState<LiveStatus>('loading');
   const [relief, setRelief] = useState({
     points: [] as Model<'CollectionPoint'>[],
     shelters: [] as Model<'Shelter'>[],
@@ -39,35 +41,45 @@ export function useWinter() {
   });
 
   const loadRelief = useCallback(async () => {
-    const [p, s, n, b] = await Promise.all([
+    const all = Promise.all([
       client.models.CollectionPoint.list({ limit: 500 }),
       client.models.Shelter.list({ limit: 500 }),
       client.models.Need.list({ limit: 500 }),
       client.models.Bundle.list({ limit: 1000 }),
     ]);
-    setRelief({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+    try {
+      const [p, s, n, b] = await all;
+      if ([p, s, n, b].some((r) => r.errors?.length)) throw new Error('relief lists failed');
+      setRelief({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+      setReliefStatus('ready');
+    } catch {
+      setReliefStatus((st) => (st === 'ready' ? st : 'offline'));
+    }
   }, []);
 
   useEffect(() => {
-    const subs = [
-      client.models.Alert.observeQuery().subscribe({ next: ({ items }) => setAlerts([...items]) }),
-      client.models.Trip.observeQuery().subscribe({ next: ({ items }) => setTrips([...items]) }),
-      client.models.Ground.observeQuery().subscribe({ next: ({ items }) => setGrounds([...items]) }),
-    ];
     void loadRelief();
     const t = setInterval(loadRelief, 15_000);
-    return () => {
-      subs.forEach((s) => s.unsubscribe());
-      clearInterval(t);
-    };
+    return () => clearInterval(t);
   }, [loadRelief]);
 
-  return { alerts, trips, grounds, relief };
+  const statuses = [alertsLive.status, tripsLive.status, groundsLive.status, reliefStatus];
+  // Offline if anything couldn't be reached; ready once everything has answered.
+  const status: LiveStatus = statuses.includes('offline') ? 'offline' : statuses.includes('loading') ? 'loading' : 'ready';
+  const retry = () => {
+    alertsLive.retry();
+    tripsLive.retry();
+    groundsLive.retry();
+    setReliefStatus('loading');
+    void loadRelief();
+  };
+  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry };
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, relief } = useWinter();
+  const { alerts, trips, grounds, relief, status, retry } = useWinter();
   const { lang, t } = useLang();
+  const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
   const show = (k: Layer) => focus === 'all' || focus === k;
   const [hour, setHour] = useState(0);
@@ -121,8 +133,7 @@ export function TodayPage({ goTo }: PageProps) {
     for (const r of ranked) {
       const series = rawSpan[r.g.id];
       if (!series) continue;
-      const k = seriesFactor(r.assessment, r.forecast, series, start);
-      out[r.g.id] = series.map((h) => ({ at: h.at, value: h.value * k }));
+      out[r.g.id] = correctedSeries(r.assessment, r.forecast, series, start);
     }
     return out;
   }, [rawSpan, ranked.map((r) => r.g.updatedAt).join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -435,22 +446,27 @@ export function TodayPage({ goTo }: PageProps) {
         />
       </div>
 
+      {status === 'offline' && (
+        <div className="mt-4">
+          <OfflineNote what="journeys, grounds and alerts" onRetry={retry} />
+        </div>
+      )}
       <div className="mt-4 divide-y divide-line rounded-2xl border border-line bg-card">
         <Row
           Icon={TrainFront}
           tab="fog"
           goTo={goTo}
           tone={topTrip?.live.level ?? 'neutral'}
-          title={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).title : t('No journeys yet', 'अभी कोई यात्रा नहीं')}
-          sub={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).sub : t('Add the two trains you are taking', 'अपनी दोनों ट्रेनें जोड़ें')}
+          title={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).title : status !== 'ready' ? notYet : t('No journeys yet', 'अभी कोई यात्रा नहीं')}
+          sub={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).sub : status === 'ready' ? t('Add the two trains you are taking', 'अपनी दोनों ट्रेनें जोड़ें') : ''}
         />
         <Row
           Icon={Wind}
           tab="air"
           goTo={goTo}
           tone={air?.tone ?? 'neutral'}
-          title={air?.title ?? t('No grounds yet', 'अभी कोई ग्राउंड नहीं')}
-          sub={air && bestAir ? `${bestAir.g.name}. ${air.sub}` : t('Add the places you play', 'जहाँ खेलते हैं वो जगह जोड़ें')}
+          title={air?.title ?? (status !== 'ready' ? notYet : t('No grounds yet', 'अभी कोई ग्राउंड नहीं'))}
+          sub={air && bestAir ? `${bestAir.g.name}. ${air.sub}` : status === 'ready' ? t('Add the places you play', 'जहाँ खेलते हैं वो जगह जोड़ें') : ''}
         />
         <Row
           Icon={HandHeart}
@@ -458,20 +474,22 @@ export function TodayPage({ goTo }: PageProps) {
           goTo={goTo}
           tone={relief.needs.length === 0 ? 'neutral' : shortShelters.size ? 'tight' : 'safe'}
           title={
-            relief.needs.length === 0
+            status !== 'ready' && relief.needs.length === 0
+              ? notYet
+              : relief.needs.length === 0
               ? t('No requests yet', 'अभी कोई माँग नहीं')
               : shortShelters.size
                 ? t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short`, `${shortShelters.size} रैन बसेरों में अभी कमी`)
                 : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम')
           }
-          sub={t(`${waiting} items waiting at collection points`, `संग्रह केंद्रों पर ${waiting} चीज़ें रखी हैं`)}
+          sub={status !== 'ready' && !waiting ? '' : waiting ? t(`${waiting} items waiting at collection points`, `संग्रह केंद्रों पर ${waiting} चीज़ें रखी हैं`) : t('Nothing waiting at collection points yet', 'संग्रह केंद्रों पर अभी कुछ नहीं')}
         />
       </div>
 
       <section className="mt-7">
         <h2 className="mb-3 text-lg font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
         {unread.length === 0 ? (
-          <p className="text-sm text-muted">{t('Nothing needs you right now.', 'अभी आपके लिए कुछ ज़रूरी नहीं।')}</p>
+          <p className="text-sm text-muted">{status === 'ready' ? t('Nothing needs you right now.', 'अभी आपके लिए कुछ ज़रूरी नहीं।') : notYet}</p>
         ) : (
           <ul className="space-y-2">
             {unread.map((a) => (

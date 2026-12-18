@@ -36,7 +36,7 @@ export function Select<T>({
 }) {
   const current = options.find((o) => o.value === value);
   return (
-    <Listbox value={value ?? undefined} onChange={onChange} disabled={disabled}>
+    <Listbox value={value ?? null} onChange={(v: T | null) => v !== null && onChange(v)} disabled={disabled}>
       <ListboxButton aria-label={label} className={cx(field, 'focus-visible:outline-none disabled:opacity-50')}>
         <span className="min-w-0 flex-1">
           <span className={cx('block truncate', !current && 'text-muted')}>{current?.label ?? placeholder}</span>

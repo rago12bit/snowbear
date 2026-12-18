@@ -548,3 +548,44 @@ test('alerts: re-alert at the same level only on a real drop', () => {
   assert.equal(r.send?.kind, 'dropped');
   assert.match(r.send!.title, /51%/);
 });
+
+test('relief: a load bigger than the request is not flagged; a later change is', () => {
+  const need = { id: 'n', shelterId: 's', kind: 'blanket' as const, quantity: 5, fulfilled: 0 };
+  const mine = { id: 'b', pointId: 'p', kind: 'blanket' as const, quantity: 18, status: 'CLAIMED' as const, needId: 'n', claimedFor: 5 };
+  assert.equal(checkPickup(mine, [need], [mine]).state, 'open');
+  // Someone drops 3 there after the claim: now only 2 are needed.
+  const other = { id: 'c', pointId: 'p', kind: 'blanket' as const, quantity: 3, status: 'CLAIMED' as const, needId: 'n' };
+  const r = checkPickup(mine, [need], [mine, other]);
+  assert.equal(r.state, 'partly');
+});
+
+// ---------- DUSIB refresh ----------
+
+import { mergeReport, toLookUp, type ShelterReport } from './dusib.ts';
+
+test('dusib: merge keeps places, refreshes nights, adds new shelters, remembers ones without a place', () => {
+  const base: ShelterReport = {
+    source: 'x', reportUpdated: 'old', built: 'old', helpline: { tollFree: '14461', whatsapp: '', controlRoom: [] },
+    shelters: [
+      { id: 'dusib-001', code: '001', name: 'Old Name', type: 'TENT', capacity: 50, lastNight: 30, nights: [30], cluster: null, agency: 'A', agencyPerson: null, agencyPhone: null, purpose: 'General', district: 'Central', lat: 28.6, lon: 77.2 },
+      { id: 'dusib-002', code: '002', name: 'Gone', type: 'TENT', capacity: 20, lastNight: 5, nights: [5], cluster: null, agency: null, agencyPerson: null, agencyPhone: null, purpose: null, district: null, lat: 28.7, lon: 77.1 },
+    ],
+  };
+  const row = (code: string, nights: number[]) => ({ nsid: Number(code), code, name: `S${code}`, type: 'TENT', capacity: 60, lastNight: nights.at(-1)!, nights, cluster: null, agency: 'B', agencyPerson: null, agencyPhone: '9999999999' });
+  const rows = [row('001', [40, 42]), row('003', [10]), row('004', [12])];
+  assert.deepEqual(toLookUp(base, rows).map((r) => r.code), ['003', '004']);
+  const details = new Map([
+    ['003', { lat: 28.65, lon: 77.25, purpose: 'Family', district: 'East', active: true }],
+    ['004', null],
+  ]);
+  const next = mergeReport(base, rows, 'new', details, now);
+  assert.equal(next.reportUpdated, 'new');
+  assert.deepEqual(next.shelters.map((s) => s.code), ['001', '003']);
+  const s1 = next.shelters[0];
+  assert.equal(s1.name, 'Old Name');
+  assert.equal(s1.lat, 28.6);
+  assert.deepEqual(s1.nights, [40, 42]);
+  assert.equal(s1.capacity, 60);
+  assert.deepEqual(next.noPlace, ['004']);
+  assert.deepEqual(toLookUp(next, rows).map((r) => r.code), []);
+});

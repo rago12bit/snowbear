@@ -8,8 +8,8 @@ export function request(ctx) {
     operation: 'UpdateItem',
     key: util.dynamodb.toMapValues({ id: ctx.args.bundleId }),
     update: {
-      expression: 'SET needId = :need, updatedAt = :now',
-      expressionValues: util.dynamodb.toMapValues({ ':need': ctx.args.needId, ':now': now }),
+      expression: 'SET needId = :need, claimedFor = :for, updatedAt = :now',
+      expressionValues: util.dynamodb.toMapValues({ ':need': ctx.args.needId, ':for': ctx.args.claimedFor ?? null, ':now': now }),
     },
     condition: {
       expression: '#status = :claimed AND claimedBy = :me',
