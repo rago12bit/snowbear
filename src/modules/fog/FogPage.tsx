@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
@@ -184,11 +184,13 @@ function TopLine({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   const t = useT();
   const late = trip.first.delayMin ? t(`${trip.first.trainNo} is ${trip.first.delayMin} min late. `, `${trip.first.trainNo} ${trip.first.delayMin} मिनट लेट है। `) : '';
   if (!trip.second) {
-    if (live.level === 'safe') return <>{t(`${trip.first.trainNo} should reach ${trip.first.to} on time.`, `${trip.first.trainNo} समय पर ${trip.first.to} पहुँचेगी।`)}</>;
+    if (live.level === 'safe' && (live.lateMin ?? 0) < 5) return <>{t(`${trip.first.trainNo} should reach ${trip.first.to} on time.`, `${trip.first.trainNo} समय पर ${trip.first.to} पहुँचेगी।`)}</>;
+    const likely = clock(expectedArr(trip, live));
     return (
       <>
-        {late || t(`${trip.first.trainNo} may run late. `, `${trip.first.trainNo} लेट हो सकती है। `)}
-        {t(`Expect ${trip.first.to} around ${clock(expectedArr(trip, live))}.`, `${trip.first.to} लगभग ${clock(expectedArr(trip, live))} पर।`)}
+        {live.lateMin
+          ? t(`${trip.first.trainNo} likely reaches ${trip.first.to} around ${likely}, about ${live.lateMin} min late.`, `${trip.first.trainNo} लगभग ${likely} पर ${trip.first.to} पहुँचेगी, करीब ${live.lateMin} मिनट लेट।`)
+          : t(`${trip.first.trainNo} may run late. Likely ${trip.first.to} around ${likely}.`, `${trip.first.trainNo} लेट हो सकती है। लगभग ${likely} पर ${trip.first.to}।`)}
       </>
     );
   }
@@ -209,16 +211,21 @@ function TopLine({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
   return <>{t(`On track for ${trip.second.trainNo} at ${trip.first.to}.`, `${trip.first.to} पर ${trip.second.trainNo} पकड़ लेंगे।`)}</>;
 }
 
-/** When the first train should really get in, with its reported delay. */
+/** When the first train is most likely to get in. */
 export const expectedArr = (trip: Trip, live?: ConnectionAssessment) =>
-  new Date(Date.parse(trip.first.scheduledArr) + (live?.lateMin ?? trip.first.delayMin ?? 0) * MIN).toISOString();
+  new Date(Date.parse(trip.first.scheduledArr) + (live?.arrival.p50 ?? trip.first.delayMin ?? 0) * MIN).toISOString();
+
+const arrivalAt = (trip: Trip, delay: number) => clock(new Date(Date.parse(trip.first.scheduledArr) + delay * MIN).toISOString());
+// A model is never certain: say "over 99%" or "under 1%" rather than 100% or 0%.
+const pct = (chance: number) => (chance > 0.99 ? 'over 99%' : chance < 0.01 ? 'under 1%' : `${Math.round(chance * 100)}%`);
 
 export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) => en) {
   if (!trip.second) {
-    const at = clock(expectedArr(trip, live));
+    const { p10, p50, p90 } = live.arrival;
+    const at = arrivalAt(trip, p50);
+    const range = p90 - p10 >= 5 ? t(`, likely ${arrivalAt(trip, p10)} to ${arrivalAt(trip, p90)}`, `, संभवतः ${arrivalAt(trip, p10)} से ${arrivalAt(trip, p90)}`) : '';
     const late = live.lateMin ?? 0;
-    const doubt = live.uncertaintyMin ? t(`, give or take ${live.uncertaintyMin} min`, `, ±${live.uncertaintyMin} मिनट`) : '';
-    const sub = t(`At ${trip.first.to} around ${at}${doubt}`, `${trip.first.to} लगभग ${at}${doubt}`);
+    const sub = t(`At ${trip.first.to} around ${at}${range}`, `${trip.first.to} लगभग ${at}${range}`);
     if (live.level === 'missed')
       return {
         title: t(`Running ${late} min late`, `${late} मिनट लेट चल रही है`),
@@ -234,27 +241,28 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
       sub,
     };
   }
+  const chance = pct(live.makeChance ?? 0);
   const spare = Math.max(0, live.bufferMin);
   const to = trip.first.to;
   if (live.level === 'safe')
     return {
       title: t("You'll make it", 'आप पकड़ लेंगे'),
-      sub: t(`${spare} min to spare at ${to}`, `${to} पर ${spare} मिनट बचेंगे`),
+      sub: t(`${chance} likely, about ${spare} min to spare at ${to}`, `${chance} संभावना, ${to} पर लगभग ${spare} मिनट बचेंगे`),
     };
   if (live.level === 'tight')
     return {
       title: t('Tight change', 'बदलने का समय कम'),
-      sub: t(`About ${spare} min to spare at ${to}, give or take ${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`, `${to} पर लगभग ${spare} मिनट बचेंगे, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`),
+      sub: t(`${chance} chance of making ${trip.second.trainNo} at ${to}`, `${to} पर ${trip.second.trainNo} पकड़ने की ${chance} संभावना`),
     };
   const next = live.nextOption;
   return {
     title: t(`Likely to miss ${trip.second.trainNo}`, `${trip.second.trainNo} छूट सकती है`),
     sub: next
       ? t(
-          `Plan B: ${next.trainNo} at ${clock(next.scheduledDep)}, ${next.bufferMin} min to spare`,
-          `दूसरा विकल्प: ${next.trainNo}, ${clock(next.scheduledDep)} पर, ${next.bufferMin} मिनट बचेंगे`,
+          `Plan B: ${next.trainNo} at ${clock(next.scheduledDep)}, ${pct(next.makeChance)} likely`,
+          `दूसरा विकल्प: ${next.trainNo}, ${clock(next.scheduledDep)} पर, ${pct(next.makeChance)} संभावना`,
         )
-      : t('No later train saved for this route', 'इस रास्ते के लिए बाद की कोई ट्रेन सेव नहीं है'),
+      : t(`Only ${chance} chance, and no later train saved for this route`, `सिर्फ़ ${chance} संभावना, और इस रास्ते के लिए बाद की कोई ट्रेन सेव नहीं है`),
   };
 }
 
@@ -335,6 +343,7 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
       </Board>
 
       <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
+      <Workings trip={trip} live={shown} previewing={preview !== null} />
 
       {preview !== null && preview !== trip.first.delayMin && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
@@ -390,22 +399,6 @@ function TripBoard({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
               : t("Indian Railways' official live running status", 'भारतीय रेल की आधिकारिक लाइव स्थिति')}
           </span>
         </p>
-        {trip.second && (shown.transferDoubtMin ?? 0) > 0 && preview === null && (
-          <p className="mt-2 text-xs text-muted">
-            {t(
-              `Changing platforms at ${trip.first.to} can take up to ${shown.transferDoubtMin} min longer than your ${trip.transferMin ?? 0}: crowds, a late platform announcement, a long walk. That is counted in.`,
-              `${trip.first.to} पर प्लेटफ़ॉर्म बदलने में आपके ${trip.transferMin ?? 0} मिनट से ${shown.transferDoubtMin} मिनट तक ज़्यादा लग सकते हैं। यह जोड़ लिया गया है।`,
-            )}
-          </p>
-        )}
-        {shown.uncertaintyMin > 0 && preview === null && (
-          <p className="mt-2 text-xs text-muted">
-            {t(
-              `Allowing ±${shown.uncertaintyMin} min because ${trip.first.delayUpdatedAt ? 'the last report is getting old' : 'no delay has been reported yet'}${shown.worstFog ? ` and ${shown.worstFog.level} fog is forecast` : ''}.`,
-              `±${shown.uncertaintyMin} मिनट जोड़े हैं, क्योंकि ${trip.first.delayUpdatedAt ? 'पिछली सूचना पुरानी हो रही है' : 'अभी तक देरी की कोई सूचना नहीं आई'}${shown.worstFog ? ` और ${FOG_HI[shown.worstFog.level]} कोहरे का अनुमान है` : ''}।`,
-            )}
-          </p>
-        )}
         <ErrorNote message={error} />
       </div>
 
@@ -522,17 +515,21 @@ function Timeline({
   const track = useRef<HTMLDivElement>(null);
   const second = trip.second;
   const sched = Date.parse(trip.first.scheduledArr);
+  // The handle is how late it is now; the band is where the arrival will likely land.
   const arr = sched + delay * MIN;
-  const walked = arr + (second ? (trip.transferMin ?? 0) : 0) * MIN;
-  const doubt = walked + (live.uncertaintyMin + (second ? (live.transferDoubtMin ?? 0) : 0)) * MIN;
+  const { p10, p50, p90 } = live.arrival;
+  const likely = sched + p50 * MIN;
+  const lo = sched + p10 * MIN;
+  const hi = sched + p90 * MIN;
+  const walked = likely + (second ? (trip.transferMin ?? 0) : 0) * MIN;
   const dep = second ? Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN : sched;
   const now = Date.now();
 
   // Hold the scale still while dragging, or the track would slide under the finger;
   // it only grows when the finger reaches the end.
   const live_range = {
-    start: Math.min(sched, dep) - 15 * MIN,
-    end: Math.max(doubt, dep, sched + 30 * MIN) + 20 * MIN,
+    start: Math.min(sched, dep, lo) - 15 * MIN,
+    end: Math.max(hi, walked, arr, dep, sched + 30 * MIN) + 20 * MIN,
   };
   const frozen = useRef<typeof live_range | null>(null);
   const [, redraw] = useState(0);
@@ -541,19 +538,13 @@ function Timeline({
   const x = (at: number) => `${frac(at) * 100}%`;
   const w = (a: number, b: number) => `${Math.max(0, frac(b) - frac(a)) * 100}%`;
 
-  const spare = Math.round((dep - walked) / MIN);
   const tone = SIGNAL[live.level];
-  const verdict = !second
-    ? delay === 0
-      ? live.uncertaintyMin
-        ? t(`On time, ±${live.uncertaintyMin}`, `समय पर, ±${live.uncertaintyMin}`)
-        : t('On time', 'समय पर')
-      : t(`${delay} min late${live.uncertaintyMin ? `, ±${live.uncertaintyMin}` : ''}`, `${delay} मिनट लेट${live.uncertaintyMin ? `, ±${live.uncertaintyMin}` : ''}`)
-    : spare < 0
-      ? t(`Short by ${-spare} min`, `${-spare} मिनट कम`)
-      : live.level === 'tight'
-        ? t(`${spare} min spare, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`, `${spare} मिनट बचे, ±${live.uncertaintyMin + (live.transferDoubtMin ?? 0)}`)
-        : t(`${spare} min to spare`, `${spare} मिनट बचेंगे`);
+  const verdict = second
+    ? t(`${pct(live.makeChance ?? 0)} chance`, `${pct(live.makeChance ?? 0)} संभावना`)
+    : p50 <= 0
+      ? t('On time', 'समय पर')
+      : t(`${p50} min late`, `${p50} मिनट लेट`);
+  const bandMid = hi > lo ? ((likely - lo) / (hi - lo)) * 100 : 50;
 
   // Ticks every 10, 15, 30 or 60 minutes, whichever gives four to seven.
   const spanMin = (end - start) / MIN;
@@ -623,22 +614,22 @@ function Timeline({
         aria-label={
           second
             ? t(
-                `Arrives ${clock(new Date(arr).toISOString())}, connection leaves ${clock(new Date(dep).toISOString())}`,
-                `${clock(new Date(arr).toISOString())} पर पहुँचेगी, आगे की ट्रेन ${clock(new Date(dep).toISOString())} पर निकलेगी`,
+                `Likely in ${clock(new Date(likely).toISOString())}, connection leaves ${clock(new Date(dep).toISOString())}`,
+                `संभवतः ${clock(new Date(likely).toISOString())} पर पहुँचेगी, आगे की ट्रेन ${clock(new Date(dep).toISOString())} पर निकलेगी`,
               )
             : t(
-                `Due ${clock(trip.first.scheduledArr)}, expected ${clock(new Date(arr).toISOString())}`,
-                `समय ${clock(trip.first.scheduledArr)}, अनुमान ${clock(new Date(arr).toISOString())}`,
+                `Due ${clock(trip.first.scheduledArr)}, likely ${clock(new Date(likely).toISOString())}`,
+                `समय ${clock(trip.first.scheduledArr)}, अनुमान ${clock(new Date(likely).toISOString())}`,
               )
         }
       >
         {/* arriving train, above the track */}
         <div className="relative h-[46px]">
           {flag(
-            arr,
+            likely,
             true,
-            clock(new Date(arr).toISOString()),
-            t(`${trip.first.trainNo} gets in${delay ? `, +${delay}` : ''}`, `${trip.first.trainNo} पहुँचे${delay ? `, +${delay}` : ''}`),
+            clock(new Date(likely).toISOString()),
+            t(`${trip.first.trainNo} likely in${p50 > 0 ? `, +${p50}` : ''}`, `${trip.first.trainNo} संभवतः${p50 > 0 ? `, +${p50}` : ''}`),
             previewing,
           )}
         </div>
@@ -657,22 +648,12 @@ function Timeline({
           onPointerCancel={release}
         >
           {/* stems from the flags to the track */}
-          <div className="absolute top-0 h-1/2 w-px bg-ink/30" style={{ left: x(arr) }} />
+          <div className="absolute top-0 h-1/2 w-px bg-ink/30" style={{ left: x(likely) }} />
           <div className="absolute bottom-0 h-1/2 w-px bg-ink/30" style={{ left: x(dep) }} />
           <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-line" />
           {now >= start && now <= end && <div className="absolute inset-y-1 w-0 border-l border-dashed border-ink/50" style={{ left: x(now) }} title={t('Now', 'अभी')} />}
           {arr > sched && <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/60" style={{ left: x(sched), width: w(sched, arr) }} />}
-          {second && <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80" style={{ left: x(arr), width: w(arr, walked) }} />}
-          {live.uncertaintyMin > 0 && (
-            <div
-              className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-r-full"
-              style={{
-                left: x(walked),
-                width: w(walked, doubt),
-                background: 'repeating-linear-gradient(135deg, rgb(15 33 64 / 0.35) 0 3px, transparent 3px 6px)',
-              }}
-            />
-          )}
+          {second && <div className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80" style={{ left: x(likely), width: w(likely, walked) }} />}
           {/* the gap that decides it: spare time in the verdict colour, or the shortfall in red */}
           {second &&
             (dep > walked ? (
@@ -686,14 +667,26 @@ function Timeline({
               />
             ) : (
               <div
-                className="absolute top-1/2 h-4 -translate-y-1/2 rounded-md ring-2 ring-stop"
+                className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full"
                 style={{
                   left: x(dep),
                   width: w(dep, walked),
-                  background: 'repeating-linear-gradient(135deg, rgb(207 74 60 / 0.55) 0 3px, transparent 3px 6px)',
+                  background: 'repeating-linear-gradient(135deg, rgb(207 74 60 / 0.6) 0 3px, transparent 3px 6px)',
                 }}
               />
             ))}
+          {/* where the arrival will land 8 times in 10, darkest where it's most likely */}
+          {hi > lo && (
+            <div
+              className="absolute top-1/2 h-4 -translate-y-1/2 rounded-full transition-[left,width] duration-200"
+              style={{
+                left: x(lo),
+                width: w(lo, hi),
+                background: `linear-gradient(90deg, rgb(42 111 211 / 0.1) 0%, rgb(42 111 211 / 0.5) ${bandMid}%, rgb(42 111 211 / 0.1) 100%)`,
+              }}
+            />
+          )}
+          <div className="absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ice-deep" style={{ left: x(likely) }} />
           {/* the connection leaves, or the timetable arrival */}
           <div className={cx('absolute top-1 bottom-1 -translate-x-1/2 rounded-full', second ? 'w-0.5 bg-ink' : 'w-px bg-ink/60')} style={{ left: x(dep) }} />
           {/* the arrival: drag it, or use the arrow keys */}
@@ -735,18 +728,84 @@ function Timeline({
       </div>
 
       <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-        <Key swatch="bg-stop/60">{t('Delay', 'देरी')}</Key>
+        <Key swatch="bg-stop/60">{t('Late now', 'अभी की देरी')}</Key>
+        <Key swatch="bg-[linear-gradient(90deg,rgb(42_111_211/0.1),rgb(42_111_211/0.5),rgb(42_111_211/0.1))]">{t('Likely arrival, 8 in 10', 'संभावित पहुँच, 10 में 8 बार')}</Key>
         {second && <Key swatch="bg-ink/80">{t(`${trip.transferMin ?? 0} to ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} min to change`, `बदलने के ${trip.transferMin ?? 0} से ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} मिनट`)}</Key>}
-        {live.uncertaintyMin + (second ? (live.transferDoubtMin ?? 0) : 0) > 0 && <Key swatch="bg-[repeating-linear-gradient(135deg,rgb(15_33_64/0.35)_0_3px,transparent_3px_6px)]">{t('Doubt', 'अनिश्चितता')}</Key>}
         {now >= start && now <= end && (
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-3 w-0 border-l border-dashed border-ink/60" />
             {t(`Now, ${shortClock(now)}`, `अभी, ${shortClock(now)}`)}
           </span>
         )}
-        <span className="ml-auto">{t('Drag along the line to try a delay', 'देरी आज़माने के लिए लाइन पर खिसकाएँ')}</span>
+        <span className="ml-auto">{t('Drag the dot to try how late it is now', 'अभी की देरी आज़माने के लिए बिंदु खिसकाएँ')}</span>
       </p>
     </div>
+  );
+}
+
+const hoursText = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
+
+/** How the estimate was reached, one factor per line, with what each adds. */
+function Workings({ trip, live, previewing }: { trip: Trip; live: ConnectionAssessment; previewing: boolean }) {
+  const t = useT();
+  const { p10, p50, p90 } = live.arrival;
+  const rows: { label: string; value?: string; tone?: 'later' | 'sooner' }[] = [];
+  for (const f of live.factors) {
+    if (f.kind === 'report')
+      rows.push({
+        label: previewing
+          ? t(`If it's ${f.minutes ? `${f.minutes} min late` : 'on time'} right now`, `अगर अभी ${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} हो`)
+          : t(`Reported ${f.minutes ? `${f.minutes} min late` : 'on time'}, ${agoT(t, trip.first.delayUpdatedAt!)}`, `${f.minutes ? `${f.minutes} मिनट लेट` : 'समय पर'} की सूचना, ${agoT(t, trip.first.delayUpdatedAt!)}`),
+        value: f.minutes ? `+${f.minutes}` : '0',
+        tone: f.minutes ? 'later' : undefined,
+      });
+    if (f.kind === 'no-report') rows.push({ label: t('No delay reported yet, so starting from on time', 'अभी तक देरी की सूचना नहीं, इसलिए समय पर मानकर'), value: '0' });
+    if (f.kind === 'fog')
+      rows.push({
+        label: t(
+          `${f.level![0].toUpperCase()}${f.level!.slice(1)} fog near ${f.place}: about ${hoursText(f.hours!)} under the fog speed limit of 75 km/h`,
+          `${f.place} के पास ${FOG_HI[f.level as keyof typeof FOG_HI] ?? f.level} कोहरा: लगभग ${hoursText(f.hours!)} 75 किमी/घंटा की सीमा में`,
+        ),
+        value: `+${f.minutes}`,
+        tone: 'later',
+      });
+    if (f.kind === 'recovery')
+      rows.push({ label: t(`Made back from timetable slack over ${hoursText(f.hours!)} of clear running`, `${hoursText(f.hours!)} साफ़ रास्ते पर समय की भरपाई`), value: `−${-f.minutes}`, tone: 'sooner' });
+    if (f.kind === 'unseen')
+      rows.push({ label: t(`${hoursText(f.hours!)} of running not yet reported on, so the range widens`, `${hoursText(f.hours!)} का सफ़र जिसकी सूचना नहीं, इसलिए दायरा बढ़ता है`) });
+    if (f.kind === 'transfer')
+      rows.push({
+        label: t(
+          `Changing platforms at ${f.place}: ${f.minutes} to ${f.minutes + Math.round(f.hours! * 60)} min, longer at big junctions`,
+          `${f.place} पर प्लेटफ़ॉर्म बदलना: ${f.minutes} से ${f.minutes + Math.round(f.hours! * 60)} मिनट`,
+        ),
+      });
+  }
+  const at = (d: number) => arrivalAt(trip, d);
+  const result = trip.second
+    ? t(
+        `${pct(live.makeChance ?? 0)} chance of making ${trip.second.trainNo}. Arrival most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`,
+        `${trip.second.trainNo} पकड़ने की ${pct(live.makeChance ?? 0)} संभावना। सबसे संभावित पहुँच ${at(p50)}, 10 में 8 बार ${at(p10)} से ${at(p90)} के बीच।`,
+      )
+    : t(`Most likely ${at(p50)}, 8 times in 10 between ${at(p10)} and ${at(p90)}.`, `सबसे संभावित ${at(p50)}, 10 में 8 बार ${at(p10)} से ${at(p90)} के बीच।`);
+  return (
+    <details className="group mt-3 rounded-2xl border border-line bg-card/70 px-4 py-3" open>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+        {t('How this is worked out', 'यह कैसे निकाला')}
+        <ChevronDown size={16} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul className="mt-2 divide-y divide-line/70 text-sm">
+        {rows.map((r, i) => (
+          <li key={i} className="flex items-baseline justify-between gap-4 py-1.5">
+            <span className="text-muted">{r.label}</span>
+            {r.value && (
+              <span className={cx('shrink-0 font-semibold tabular-nums', r.tone === 'later' ? 'text-stop' : r.tone === 'sooner' ? 'text-go' : 'text-ink')}>{r.value}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 border-t border-line pt-2 text-sm font-semibold">{result}</p>
+    </details>
   );
 }
 

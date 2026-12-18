@@ -1,66 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessConnection, shouldAlert, staleness, transferDoubt } from './fog.ts';
+import { assessConnection, predictArrival, shouldAlert, transferDoubt } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
-import { remainingNeed, suggestPickups } from './relief.ts';
+import { checkPickup, remainingNeed, rerouteOptions, suggestPickups } from './relief.ts';
 import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 
 const now = new Date('2026-12-18T06:00:00Z');
 const t = (min: number) => new Date(now.getTime() + min * 60_000).toISOString();
-
-test('fog: comfortable connection is safe', () => {
-  const r = assessConnection(
-    {
-      first: { trainNo: 'A', from: 'X', to: 'Y', scheduledDep: t(0), scheduledArr: t(60), delayMin: 0, delayUpdatedAt: t(0) },
-      second: { trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(100), scheduledArr: t(200) },
-      transferMin: 10,
-    },
-    now,
-  );
-  assert.equal(r.level, 'safe');
-  assert.equal(r.bufferMin, 30);
-});
-
-test('fog: stale delay report turns a decent buffer tight', () => {
-  const r = assessConnection(
-    {
-      first: { trainNo: 'A', from: 'X', to: 'Y', scheduledDep: t(0), scheduledArr: t(60), delayMin: 5, delayUpdatedAt: t(-60) },
-      second: { trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(95), scheduledArr: t(200) },
-      transferMin: 10,
-    },
-    now,
-  );
-  assert.equal(r.bufferMin, 20);
-  assert.equal(r.uncertaintyMin, 18);
-  assert.equal(r.level, 'tight');
-});
-
-test('fog: missed connection suggests the next workable train', () => {
-  const r = assessConnection(
-    {
-      first: { trainNo: 'A', from: 'X', to: 'Y', scheduledDep: t(0), scheduledArr: t(60), delayMin: 45, delayUpdatedAt: t(0) },
-      second: { trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(90), scheduledArr: t(200) },
-      transferMin: 10,
-      alternatives: [
-        { trainNo: 'C', scheduledDep: t(120) },
-        { trainNo: 'D', scheduledDep: t(150) },
-      ],
-    },
-    now,
-  );
-  assert.equal(r.level, 'missed');
-  assert.equal(r.nextOption?.trainNo, 'C');
-});
-
-test('fog: never-reported leg gets flat doubt; alerts only on worsening', () => {
-  assert.equal(staleness({}, now), 15);
-  assert.equal(shouldAlert(undefined, 'tight'), true);
-  assert.equal(shouldAlert('tight', 'tight'), false);
-  assert.equal(shouldAlert('tight', 'missed'), true);
-  assert.equal(shouldAlert('missed', 'tight'), false);
-  assert.equal(shouldAlert(undefined, 'safe'), false);
-});
 
 test('air: NAQI bands', () => {
   assert.equal(categorise(25), 'Good');
@@ -153,26 +100,6 @@ test('forecast: IMD fog levels', () => {
   assert.equal(fogLevel(5000), 'none');
 });
 
-test('fog: dense fog forecast widens doubt when no fresh report exists', () => {
-  const base = {
-    first: { trainNo: 'A', from: 'X', to: 'Y', scheduledDep: t(0), scheduledArr: t(60) },
-    second: { trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(100), scheduledArr: t(200) },
-    transferMin: 10,
-  };
-  const clear = assessConnection(base, now);
-  const foggy = assessConnection({ ...base, fog: [{ place: 'Y', at: t(60), visibilityM: 120 }] }, now);
-  assert.equal(clear.level, 'safe'); // 30 spare, 15 doubt
-  assert.equal(foggy.uncertaintyMin, 35);
-  assert.equal(foggy.level, 'tight');
-  assert.match(foggy.message, /Dense fog forecast at Y/);
-  // A fresh delay report already reflects the fog.
-  const reported = assessConnection(
-    { ...base, first: { ...base.first, delayMin: 0, delayUpdatedAt: t(0) }, fog: [{ place: 'Y', at: t(60), visibilityM: 120 }] },
-    now,
-  );
-  assert.equal(reported.uncertaintyMin, 0);
-});
-
 test('forecast: nearest hour lookup', () => {
   const s = [{ at: t(0), value: 1 }, { at: t(60), value: 2 }];
   assert.equal(valueAt(s, t(50)), 2);
@@ -240,21 +167,6 @@ test('route: traveller waits at the change between trains', () => {
   assert.equal(whereAt(legs, 300).frac, 1);
 });
 
-test('fog: a direct train is judged by how late it gets in', () => {
-  const now = new Date('2026-12-18T08:00:00Z');
-  const first = { trainNo: '12560', from: 'New Delhi', to: 'Indore', scheduledDep: '2026-12-18T08:00:00Z', scheduledArr: '2026-12-18T18:00:00Z' };
-  const fresh = now.toISOString();
-  const onTime = assessConnection({ first: { ...first, delayMin: 0, delayUpdatedAt: fresh } }, now);
-  assert.equal(onTime.level, 'safe');
-  assert.equal(onTime.lateMin, 0);
-  assert.match(onTime.message, /should reach Indore/);
-  assert.equal(assessConnection({ first: { ...first, delayMin: 35, delayUpdatedAt: fresh } }, now).level, 'tight');
-  assert.equal(assessConnection({ first: { ...first, delayMin: 90, delayUpdatedAt: fresh } }, now).level, 'missed');
-  // Never reported, and dense fog on the way: doubt alone makes it "may run late".
-  const foggy = assessConnection({ first, fog: [{ place: 'Indore', at: first.scheduledArr, visibilityM: 80 }] }, now);
-  assert.equal(foggy.level, 'tight');
-});
-
 test('air: PM2.5 to India AQI follows the national breakpoints', async () => {
   const { aqiFromPm25 } = await import('./air.ts');
   assert.equal(aqiFromPm25(0), 0);
@@ -287,18 +199,6 @@ test('fog: a platform change takes a range of time, longer at big junctions', ()
   assert.equal(transferDoubt('Agra Fort', 2), 3);
 });
 
-test('fog: a fresh report with room to spare can still be tight at a big junction', () => {
-  const leg = (dep: number, arr: number, from: string, to: string) => ({ trainNo: '1', from, to, scheduledDep: t(dep), scheduledArr: t(arr), delayMin: 0, delayUpdatedAt: t(0) });
-  const small = assessConnection({ first: leg(-60, 60, 'A', 'Agra Fort'), second: leg(100, 200, 'Agra Fort', 'B'), transferMin: 20 }, now);
-  const big = assessConnection({ first: leg(-60, 60, 'A', 'Kanpur Central'), second: leg(100, 200, 'Kanpur Central', 'B'), transferMin: 20 }, now);
-  assert.equal(small.bufferMin, 20);
-  assert.equal(small.level, 'safe');
-  assert.equal(big.level, 'tight');
-  assert.equal(big.transferDoubtMin, 13);
-});
-
-import { checkPickup, rerouteOptions } from './relief.ts';
-
 test('relief: a pickup learns when its request is withdrawn or covered on the way', () => {
   const mine = { id: 'b1', pointId: 'p1', kind: 'blanket' as const, quantity: 10, status: 'CLAIMED' as const, needId: 'n1' };
   const need = { id: 'n1', shelterId: 's1', kind: 'blanket' as const, quantity: 10, fulfilled: 0 };
@@ -326,4 +226,109 @@ test('relief: a load can be sent on to the nearest other shelter asking for it',
   ];
   const options = rerouteOptions(mine, needs, [mine], shelters, shelters[0]);
   assert.deepEqual(options.map((o) => [o.needId, o.stillNeeded]), [['n3', 5], ['n2', 20]]);
+});
+
+// ---------- Fog Watch: the arrival model ----------
+
+const legAt = (dep: number, arr: number, to = 'Y', extra: Record<string, unknown> = {}) => ({ trainNo: 'A', from: 'X', to, scheduledDep: t(dep), scheduledArr: t(arr), ...extra });
+const nextTrain = (dep: number) => ({ trainNo: 'B', from: 'Y', to: 'Z', scheduledDep: t(dep), scheduledArr: t(dep + 120) });
+
+test('fog: a comfortable connection is safe and very likely', () => {
+  const r = assessConnection({ first: legAt(-30, 30, 'Y', { delayMin: 0, delayUpdatedAt: t(0) }), second: nextTrain(70), transferMin: 10 }, now);
+  assert.equal(r.level, 'safe');
+  assert.ok(r.makeChance! > 0.95);
+  assert.equal(r.bufferMin, 30);
+  assert.match(r.message, /On track for B: (over )?\d+% likely/);
+});
+
+test('fog: the longer since the last report, the wider the range and the lower the chance', () => {
+  const trip = (reportedAt: number) =>
+    assessConnection({ first: legAt(-240, 60, 'Y', { delayMin: 10, delayUpdatedAt: t(reportedAt) }), second: nextTrain(100), transferMin: 10 }, now);
+  const fresh = trip(-5);
+  const old = trip(-200);
+  assert.ok(old.arrival.p90 - old.arrival.p10 > fresh.arrival.p90 - fresh.arrival.p10 + 5);
+  assert.ok(old.makeChance! < fresh.makeChance!);
+  assert.ok(old.factors.some((f) => f.kind === 'unseen' && f.hours! > 4));
+});
+
+test('fog: a likely miss suggests the first later train worth taking', () => {
+  const r = assessConnection(
+    {
+      first: legAt(-60, 60, 'Y', { delayMin: 45, delayUpdatedAt: t(0) }),
+      second: nextTrain(90),
+      transferMin: 10,
+      alternatives: [
+        { trainNo: 'C', scheduledDep: t(105) },
+        { trainNo: 'D', scheduledDep: t(140) },
+        { trainNo: 'E', scheduledDep: t(200) },
+      ],
+    },
+    now,
+  );
+  assert.equal(r.level, 'missed');
+  assert.ok(r.makeChance! < 0.1);
+  assert.equal(r.nextOption?.trainNo, 'D');
+  assert.ok(r.nextOption!.makeChance >= 0.8);
+});
+
+test('fog: alerts only when things get worse', () => {
+  assert.equal(shouldAlert(undefined, 'tight'), true);
+  assert.equal(shouldAlert('tight', 'tight'), false);
+  assert.equal(shouldAlert('tight', 'missed'), true);
+  assert.equal(shouldAlert('missed', 'tight'), false);
+  assert.equal(shouldAlert(undefined, 'safe'), false);
+});
+
+test('fog: dense fog ahead makes arrival later and less certain', () => {
+  const first = legAt(0, 180);
+  const clear = predictArrival(first, [], now);
+  const foggy = predictArrival(first, [{ place: 'Y', at: t(180), visibilityM: 120 }], now);
+  assert.ok(foggy.spread.p50 >= clear.spread.p50 + 10);
+  assert.ok(foggy.spread.p90 - foggy.spread.p10 > clear.spread.p90 - clear.spread.p10);
+  assert.equal(foggy.worstFog?.level, 'dense');
+  assert.ok(foggy.factors.some((f) => f.kind === 'fog' && f.place === 'Y' && f.minutes > 0));
+});
+
+test('fog: fog already behind a fresh report does not count again', () => {
+  const first = legAt(-300, 60, 'Y', { delayMin: 20, delayUpdatedAt: t(0) });
+  const r = predictArrival(first, [{ place: 'X', at: t(-300), visibilityM: 40 }], now);
+  assert.ok(!r.factors.some((f) => f.kind === 'fog'));
+  assert.equal(r.worstFog?.level, 'very dense'); // still shown as the worst on the route
+});
+
+test('fog: a late train makes some time back on a long clear run, but not all of it', () => {
+  const r = predictArrival(legAt(0, 360, 'Y', { delayMin: 40, delayUpdatedAt: t(0) }), [], now);
+  assert.ok(r.spread.p50 < 40 && r.spread.p50 >= 24);
+  assert.ok(r.factors.some((f) => f.kind === 'recovery' && f.minutes < 0));
+});
+
+test('fog: the range is ordered and skews late', () => {
+  const r = predictArrival(legAt(0, 600), [], now);
+  assert.ok(r.spread.p10 < r.spread.p50 && r.spread.p50 < r.spread.p90);
+  assert.ok(r.spread.p90 - r.spread.p50 > r.spread.p50 - r.spread.p10);
+  assert.ok(r.spread.p10 >= -8);
+});
+
+test('fog: a direct train is judged by how late it is likely to get in', () => {
+  const now = new Date('2026-12-18T08:00:00Z');
+  const first = { trainNo: '12560', from: 'New Delhi', to: 'Indore', scheduledDep: '2026-12-18T08:00:00Z', scheduledArr: '2026-12-18T18:00:00Z' };
+  const fresh = now.toISOString();
+  const onTime = assessConnection({ first: { ...first, delayMin: 0, delayUpdatedAt: fresh } }, now);
+  assert.equal(onTime.level, 'safe');
+  assert.equal(onTime.lateMin, 0);
+  assert.match(onTime.message, /should reach Indore around .*, most likely between/);
+  assert.equal(assessConnection({ first: { ...first, delayMin: 35, delayUpdatedAt: fresh } }, now).level, 'tight');
+  assert.equal(assessConnection({ first: { ...first, delayMin: 100, delayUpdatedAt: fresh } }, now).level, 'missed');
+  const foggy = assessConnection({ first, fog: [{ place: 'Indore', at: first.scheduledArr, visibilityM: 80 }] }, now);
+  assert.equal(foggy.level, 'tight');
+  assert.match(foggy.message, /Dense fog forecast at Indore/);
+});
+
+test('fog: a platform change at a big junction lowers the chance', () => {
+  const trip = (to: string) =>
+    assessConnection({ first: legAt(-60, 60, to, { delayMin: 0, delayUpdatedAt: t(0) }), second: { ...nextTrain(95), from: to }, transferMin: 20 }, now);
+  const small = trip('Agra Fort');
+  const big = trip('Kanpur Central');
+  assert.equal(big.transferDoubtMin, 13);
+  assert.ok(big.makeChance! < small.makeChance!);
 });

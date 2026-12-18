@@ -19,11 +19,6 @@ export function fogLevel(visibilityM: number): FogLevel {
   return 'none';
 }
 
-/** Extra minutes of doubt to add to a train's arrival when fog is forecast. */
-export function fogPenaltyMin(visibilityM: number): number {
-  return { none: 0, shallow: 5, moderate: 10, dense: 20, 'very dense': 30 }[fogLevel(visibilityM)];
-}
-
 /** Value of the forecast hour closest to `iso`, if one is within 90 minutes. */
 export function valueAt(series: HourValue[], iso: string): number | undefined {
   const t = Date.parse(iso);
