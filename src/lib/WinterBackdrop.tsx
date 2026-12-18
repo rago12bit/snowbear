@@ -10,7 +10,7 @@ export function WinterBackdrop({ hills = true }: { hills?: boolean }) {
     <div aria-hidden className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div className="absolute inset-0 bg-[linear-gradient(180deg,#e3f2fd_0%,#cfe8fa_38%,#b6dbf6_78%,#a8d2f3_100%)]" />
       {FLAKES.map((f, i) => (
-        <span key={i} className="flake-float absolute" style={{ left: f.x, top: f.y, animationDelay: `${-i * 1.7}s`, animationDuration: `${8 + (i % 4) * 2}s` }}>
+        <span key={i} className={f.corner ? 'flake-float absolute' : 'flake-float absolute hidden lg:block'} style={{ left: f.x, top: f.y, animationDelay: `${-i * 1.7}s`, animationDuration: `${8 + (i % 4) * 2}s` }}>
           <Snowflake size={f.size} />
         </span>
       ))}
@@ -20,10 +20,11 @@ export function WinterBackdrop({ hills = true }: { hills?: boolean }) {
   );
 }
 
-const FLAKES = [
+// On a phone the text runs edge to edge, so only the corner flake stays clear of it.
+const FLAKES: { x: string; y: string; size: number; corner?: boolean }[] = [
   { x: '3%', y: '22%', size: 34 },
-  { x: '57%', y: '30%', size: 44 },
-  { x: '93%', y: '6%', size: 52 },
+  { x: '57%', y: '12%', size: 44 },
+  { x: '93%', y: '6%', size: 52, corner: true },
   { x: '68%', y: '70%', size: 30 },
   { x: '24%', y: '78%', size: 26 },
   { x: '40%', y: '9%', size: 22 },
