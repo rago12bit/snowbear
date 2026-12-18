@@ -177,6 +177,9 @@ export function ReliefPage(_: PageProps) {
         glow: asking.has(s.id) && !bedMode,
         selected: s.id === chosen,
         onClick: () => pickOnMap(s.id),
+        // 303 shelters pile up over central Delhi: merge neighbours until zoomed in.
+        group: true,
+        rank: !odds ? 3 : odds.chance >= 0.8 ? 0 : odds.chance >= 0.4 ? 1 : 2,
       };
     }),
     ...(bedMode

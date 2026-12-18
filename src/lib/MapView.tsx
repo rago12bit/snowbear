@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds, type DivIcon } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
 
@@ -16,6 +16,10 @@ export interface Pin {
   onClick?: () => void;
   /** Ringed, for the one that's chosen. */
   selected?: boolean;
+  /** May merge with its neighbours into a count bubble when zoomed out (unless glowing or chosen). */
+  group?: boolean;
+  /** Lower is better: a bubble takes the colour of its best member. */
+  rank?: number;
 }
 
 export interface Line {
@@ -116,7 +120,9 @@ function PickPin({ at, onMove }: { at: { lat: number; lon: number }; onMove: (p:
 }
 
 function ClickCatcher({ onPick }: { onPick: (p: { lat: number; lon: number }) => void }) {
-  useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lon: e.latlng.lng }) });
+  useMapEvents({
+    click: (e) => onPick({ lat: e.latlng.lat, lon: e.latlng.lng }),
+  });
   return null;
 }
 
@@ -169,6 +175,140 @@ function FlyTo({ to, padBottom }: { to: [number, number]; padBottom: number }) {
 }
 
 /** Pins and lines, redrawn only when they change (movers update every frame). */
+const groupable = (p: Pin) => !!p.group && !p.glow && !p.selected;
+
+/** One pin: its halo or ring, then the dot itself. */
+function PinMarker({ p }: { p: Pin }) {
+  return (
+    <>
+      {p.glow && <CircleMarker center={[p.lat, p.lon]} radius={(p.radius ?? 8) * 2.4} interactive={false} pathOptions={{ stroke: false, fillColor: p.color, fillOpacity: 0.2 }} />}
+      {p.selected && (
+        <CircleMarker
+          center={[p.lat, p.lon]}
+          radius={(p.radius ?? 8) + 7}
+          interactive={false}
+          pathOptions={{
+            color: '#1b4fa3',
+            weight: 3,
+            fill: false,
+            className: 'pin-ring',
+          }}
+        />
+      )}
+      <CircleMarker
+        center={[p.lat, p.lon]}
+        radius={p.radius ?? 8}
+        eventHandlers={p.onClick ? { click: p.onClick } : undefined}
+        pathOptions={{
+          color: '#fffdf8',
+          weight: 2,
+          fillColor: p.color,
+          fillOpacity: 0.95,
+        }}
+      >
+        {p.popup ? <Popup>{p.popup}</Popup> : <Tooltip>{p.label}</Tooltip>}
+      </CircleMarker>
+    </>
+  );
+}
+
+const REACH = 56; // px: pins this close to a bubble's centre join it
+const TOUCH = 50; // px: bubbles closer than this would overlap, so they merge
+const UNGROUP_ZOOM = 15;
+
+const bubbleIcons = new Map<string, DivIcon>();
+function bubbleIcon(n: number, color: string) {
+  const size = n < 10 ? 30 : n < 50 ? 36 : 42;
+  const key = `${n}|${color}`;
+  let icon = bubbleIcons.get(key);
+  if (!icon) {
+    icon = divIcon({
+      className: '',
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
+      html: `<div class="pin-bubble" style="--c:${color};width:${size}px;height:${size}px">${n}</div>`,
+    });
+    bubbleIcons.set(key, icon);
+  }
+  return icon;
+}
+
+/**
+ * Groupable pins, merged into count bubbles where they'd pile up at this zoom.
+ * A bubble opens by zooming in to its members.
+ */
+function GroupedPins({ pins }: { pins: Pin[] }) {
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  const groups = useMemo(() => {
+    const list = pins.filter(groupable);
+    if (zoom >= UNGROUP_ZOOM) return list.map((p) => [p]);
+    // Greedy: each pin joins the first group whose centre is near enough, else starts one.
+    const groups: { x: number; y: number; members: Pin[] }[] = [];
+    for (const p of list) {
+      const pt = map.project([p.lat, p.lon], zoom);
+      const g = groups.find((q) => Math.hypot(q.x - pt.x, q.y - pt.y) < REACH);
+      if (g) {
+        g.members.push(p);
+        g.x += (pt.x - g.x) / g.members.length;
+        g.y += (pt.y - g.y) / g.members.length;
+      } else groups.push({ x: pt.x, y: pt.y, members: [p] });
+    }
+    // Centres drift as members join: fold together any bubbles that now touch.
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = groups.length - 1; j > i; j--) {
+          const a = groups[i];
+          const b = groups[j];
+          if (Math.hypot(a.x - b.x, a.y - b.y) < TOUCH) {
+            const n = a.members.length + b.members.length;
+            a.x = (a.x * a.members.length + b.x * b.members.length) / n;
+            a.y = (a.y * a.members.length + b.y * b.members.length) / n;
+            a.members.push(...b.members);
+            groups.splice(j, 1);
+            merged = true;
+          }
+        }
+      }
+    }
+    return groups.map((g) => g.members);
+  }, [pins, zoom, map]);
+
+  return (
+    <>
+      {groups.map((g) => {
+        if (g.length === 1) return <PinMarker key={g[0].id} p={g[0]} />;
+        const lat = g.reduce((a, p) => a + p.lat, 0) / g.length;
+        const lon = g.reduce((a, p) => a + p.lon, 0) / g.length;
+        const best = g.reduce((a, p) => ((p.rank ?? 0) < (a.rank ?? 0) ? p : a));
+        return (
+          <Marker
+            key={`g-${g[0].id}-${g.length}`}
+            position={[lat, lon]}
+            icon={bubbleIcon(g.length, best.color)}
+            pane="bubbles"
+            title={`${g.length} places here; zoom in`}
+            eventHandlers={{
+              click: () => {
+                const b = latLngBounds(g.map((p) => [p.lat, p.lon] as [number, number]));
+                // Members on one spot can't be fitted apart: step in instead.
+                if (b.getNorthEast().equals(b.getSouthWest())) map.setView(b.getCenter(), Math.min(UNGROUP_ZOOM, map.getZoom() + 2));
+                else
+                  map.fitBounds(b, {
+                    padding: [50, 50],
+                    maxZoom: UNGROUP_ZOOM,
+                  });
+              },
+            }}
+          />
+        );
+      })}
+    </>
+  );
+}
+
 const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; lines: Line[] }) {
   return (
     <>
@@ -176,7 +316,14 @@ const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; 
         <Polyline
           key={l.id}
           positions={l.points}
-          pathOptions={{ color: l.color, weight: l.weight ?? 3, opacity: 0.85, dashArray: l.dashed ? '2 8' : undefined, lineCap: 'round', lineJoin: 'round' }}
+          pathOptions={{
+            color: l.color,
+            weight: l.weight ?? 3,
+            opacity: 0.85,
+            dashArray: l.dashed ? '2 8' : undefined,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }}
         >
           {l.label && <Tooltip sticky>{l.label}</Tooltip>}
         </Polyline>,
@@ -185,46 +332,28 @@ const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; 
             key={`${l.id}-flow`}
             positions={l.points}
             interactive={false}
-            pathOptions={{ color: '#fffdf8', weight: Math.max(1.5, (l.weight ?? 3) - 1.5), opacity: 0.9, dashArray: '1 14', lineCap: 'round', className: 'line-flow' }}
+            pathOptions={{
+              color: '#fffdf8',
+              weight: Math.max(1.5, (l.weight ?? 3) - 1.5),
+              opacity: 0.9,
+              dashArray: '1 14',
+              lineCap: 'round',
+              className: 'line-flow',
+            }}
           />
         ),
       ])}
-      {pins.flatMap((p) => [
-        p.glow && (
-          <CircleMarker
-            key={`${p.id}-halo`}
-            center={[p.lat, p.lon]}
-            radius={(p.radius ?? 8) * 2.4}
-            interactive={false}
-            pathOptions={{ stroke: false, fillColor: p.color, fillOpacity: 0.2 }}
-          />
-        ),
-        p.selected && (
-          <CircleMarker
-            key={`${p.id}-ring`}
-            center={[p.lat, p.lon]}
-            radius={(p.radius ?? 8) + 7}
-            interactive={false}
-            pathOptions={{ color: '#1b4fa3', weight: 3, fill: false, className: 'pin-ring' }}
-          />
-        ),
-        <CircleMarker
-          key={p.id}
-          center={[p.lat, p.lon]}
-          radius={p.radius ?? 8}
-          eventHandlers={p.onClick ? { click: p.onClick } : undefined}
-          pathOptions={{ color: '#fffdf8', weight: 2, fillColor: p.color, fillOpacity: 0.95 }}
-        >
-          {p.popup ? <Popup>{p.popup}</Popup> : <Tooltip>{p.label}</Tooltip>}
-        </CircleMarker>,
-      ])}
+      {pins
+        .filter((p) => !groupable(p))
+        .map((p) => (
+          <PinMarker key={p.id} p={p} />
+        ))}
     </>
   );
 });
 
 /** English labels everywhere (OpenStreetMap's own tiles label places in local scripts). */
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; tiles &copy; Esri, HERE, Garmin, USGS';
+const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; tiles &copy; Esri, HERE, Garmin, USGS';
 
 export function MapView({
   pins,
@@ -266,27 +395,25 @@ export function MapView({
   const all: [number, number][] = [...pins.map((p) => [p.lat, p.lon] as [number, number]), ...lines.flatMap((l) => l.points)];
 
   return (
-    <MapContainer
-      center={start}
-      zoom={zoom}
-      style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }}
-      scrollWheelZoom={!!fill}
-      zoomControl={!fill}
-    >
-      <TileLayer
-        attribution={ATTRIBUTION}
-        url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"
-        maxZoom={18}
-      />
+    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={!!fill} zoomControl={!fill}>
+      <TileLayer attribution={ATTRIBUTION} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" maxZoom={18} />
       <AutoResize />
       {fit && !focus && <FitTo points={all} padBottom={padBottom} padTop={padTop} />}
       {focus && <FlyTo to={focus} padBottom={padBottom} />}
       {onPick && <ClickCatcher onPick={onPick} />}
       {wind && <WindLayer {...wind} />}
+      {/* Bubbles sit under lines and dots, so a shelter asking for help is never hidden. */}
+      <Pane name="bubbles" style={{ zIndex: 390 }}>
+        <GroupedPins pins={pins} />
+      </Pane>
       <StaticLayers pins={pins} lines={lines} />
       {movers.map((m) => (
         <Marker key={m.id} position={[m.lat, m.lon]} icon={moverIcon(m)} zIndexOffset={1000} keyboard={false}>
-          {m.title && <Tooltip direction="top" offset={[0, -14]}>{m.title}</Tooltip>}
+          {m.title && (
+            <Tooltip direction="top" offset={[0, -14]}>
+              {m.title}
+            </Tooltip>
+          )}
         </Marker>
       ))}
       {picked && <PickPin at={picked} onMove={(p) => onPick?.(p)} />}
