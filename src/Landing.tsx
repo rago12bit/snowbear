@@ -40,7 +40,7 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
   return (
     <div className="relative min-h-dvh">
       <WinterBackdrop />
-      <header className="relative mx-auto flex max-w-5xl items-center justify-between px-5 py-5 lg:px-8">
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-5 py-5 lg:px-8">
         <span className="flex items-center gap-2">
           <BearMark className="h-9 w-9" />
           <span className="board text-2xl">Snowbear</span>
@@ -52,8 +52,10 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
         </div>
       </header>
 
-      <main className="relative mx-auto max-w-5xl px-5 pb-36 lg:px-8">
-        <section className="pt-10 pb-12 lg:pt-16">
+      <main className="relative mx-auto max-w-6xl px-5 pb-36 lg:px-8">
+        {/* On a wide screen the sample day's answers sit beside the headline, so the page opens on the product. */}
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:items-center lg:gap-14 lg:pt-14">
+        <section className="pt-10 pb-12 lg:py-0">
           <h1 className="board max-w-[14ch] text-[56px] sm:text-[76px] lg:text-[92px]">{t('Winter, one call at a time.', 'सर्दी, एक-एक फ़ैसला।')}</h1>
           <p className="mt-6 max-w-[52ch] text-lg leading-relaxed text-muted">
             {t(
@@ -72,14 +74,16 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
           </div>
         </section>
 
+        <div>
+        <p className="mb-3 hidden text-sm text-muted lg:block">{t('The sample day, right now:', 'नमूना दिन, अभी:')}</p>
         <section aria-label={t('What it tells you', 'यह क्या बताता है')} className="snowcap rounded-3xl border border-white bg-card shadow-[0_20px_50px_-28px_rgb(27_79_163/0.45)]">
           {ROWS.map((r) => {
             const v = verdicts?.[r.key];
             return (
-              <div key={r.key} className="grid gap-x-6 gap-y-2 border-b border-line px-5 py-5 last:border-b-0 sm:grid-cols-[200px_1fr] sm:px-7">
-                <div className="flex items-center gap-3 sm:items-start">
-                  <r.Icon size={20} className="shrink-0 text-muted sm:mt-1" />
-                  <div>
+              <div key={r.key} className="grid gap-x-6 gap-y-2 border-b border-line px-5 py-5 last:border-b-0 sm:grid-cols-[200px_1fr] sm:px-7 lg:grid-cols-1 lg:gap-y-1.5 lg:px-6">
+                <div className="flex items-center gap-3 sm:items-start lg:items-center">
+                  <r.Icon size={20} className="shrink-0 text-muted sm:mt-1 lg:mt-0" />
+                  <div className="lg:flex lg:items-baseline lg:gap-2">
                     <p className="font-semibold">{pick(r.name)}</p>
                     <p className="text-sm text-muted">{pick(r.who)}</p>
                   </div>
@@ -90,7 +94,7 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
                       <Signal tone={v.tone} size={11} />
                     </span>
                     <div>
-                      <p className="board text-3xl sm:text-4xl">{v.title}</p>
+                      <p className="board text-3xl sm:text-4xl lg:text-3xl">{v.title}</p>
                       <p className="mt-1.5 max-w-[60ch] text-base text-muted">{v.sub}</p>
                     </div>
                   </div>
@@ -107,6 +111,8 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
             );
           })}
         </section>
+        </div>
+        </div>
 
         <p className="mt-10 max-w-[70ch] text-sm leading-relaxed text-muted">
           {t(
