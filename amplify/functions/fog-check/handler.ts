@@ -68,8 +68,11 @@ export const handler = async (): Promise<boolean> => {
   );
 
   for (const trip of trips) {
-    // Skip journeys whose second leg left more than an hour ago.
-    if (Date.parse(trip.second.scheduledDep) < now.getTime() - 3_600_000) {
+    // Archive journeys an hour after the connection left, or after a direct train got in.
+    const over = trip.second
+      ? Date.parse(trip.second.scheduledDep)
+      : Date.parse(trip.first.scheduledArr) + (trip.first.delayMin ?? 0) * 60_000;
+    if (over < now.getTime() - 3_600_000) {
       await must(client.models.Trip.update({ id: trip.id, active: false }), 'archive trip');
       continue;
     }
@@ -80,7 +83,7 @@ export const handler = async (): Promise<boolean> => {
 
     const input: ConnectionInput = {
       first,
-      second: await refresh(trip.second as Leg),
+      second: trip.second ? await refresh(trip.second as Leg) : null,
       fog,
       transferMin: trip.transferMin,
       alternatives: (trip.alternatives ?? []).filter((a): a is NonNullable<typeof a> => !!a).map((a) => ({
@@ -108,7 +111,13 @@ export const handler = async (): Promise<boolean> => {
       await must(
         client.models.Alert.create({
           source: 'fog',
-          title: result.level === 'missed' ? 'Connection at risk' : 'Connection getting tight',
+          title: !trip.second
+            ? result.level === 'missed'
+              ? 'Train running late'
+              : 'Train may run late'
+            : result.level === 'missed'
+              ? 'Connection at risk'
+              : 'Connection getting tight',
           body: result.message,
           refId: trip.id,
           owner: trip.owner,

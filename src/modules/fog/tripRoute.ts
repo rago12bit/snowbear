@@ -18,7 +18,8 @@ export interface TripRoute {
 }
 
 export function tripRoute(trip: Trip, live: ConnectionAssessment, places: Places): TripRoute | null {
-  const stops = [trip.first.from, trip.first.to, trip.second.to].map((n) => places[n]);
+  const names = trip.second ? [trip.first.from, trip.first.to, trip.second.to] : [trip.first.from, trip.first.to];
+  const stops = names.map((n) => places[n]);
   if (!stops[0] || !stops[1]) return null;
   const known = stops.filter((p): p is { lat: number; lon: number } => !!p).map((p) => [p.lat, p.lon] as LatLon);
   const { points, stopIndex } = smoothPath(known);
@@ -32,9 +33,10 @@ export function tripRoute(trip: Trip, live: ConnectionAssessment, places: Places
       arr: Date.parse(trip.first.scheduledArr) + (trip.first.delayMin ?? 0) * MIN,
     },
   ];
+  let replan = false;
+  if (!trip.second) return { legs, timed, replan };
   const sDep = Date.parse(trip.second.scheduledDep) + (trip.second.delayMin ?? 0) * MIN;
   const sArr = Date.parse(trip.second.scheduledArr) + (trip.second.delayMin ?? 0) * MIN;
-  let replan = false;
   if (live.level !== 'missed') timed.push({ trainNo: trip.second.trainNo, dep: sDep, arr: sArr });
   else if (live.nextOption) {
     replan = true;

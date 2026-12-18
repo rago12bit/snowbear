@@ -5,7 +5,7 @@ import { categorise } from '../../../shared/air';
 import { biasFactor, fogLevel, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
-import { toInput, tripFog } from '../fog/tripInput';
+import { finalStop, toInput, tripFog } from '../fog/tripInput';
 import { FOG_COLOR, tripVerdict } from '../fog/FogPage';
 import { BAND_COLOR, airVerdict, bandTone, istClock } from '../air/bands';
 import { client, localMode, parseJson, type Model } from '../../lib/amplify';
@@ -89,12 +89,12 @@ export function TodayPage({ goTo }: PageProps) {
     .filter((x) => x.active !== false)
     .map((trip) => ({ trip, live: assessConnection(toInput(trip)) }))
     .sort((a, b) => ({ missed: 0, tight: 1, safe: 2 })[a.live.level] - ({ missed: 0, tight: 1, safe: 2 })[b.live.level]);
-  const places = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]));
+  const places = usePlaces(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
   const topTrip = journeys[0];
   const routes = journeys.map((j) => ({ ...j, route: tripRoute(j.trip, j.live, places) }));
 
   // Hourly visibility at every station on the user's journeys.
-  const stations = [...new Set(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, trip.second.to]))]
+  const stations = [...new Set(journeys.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]))]
     .map((name) => (places[name] ? { name, ...places[name]! } : null))
     .filter((p): p is { name: string; lat: number; lon: number } => !!p);
   const visibility = useVisibility(stations);
@@ -164,11 +164,12 @@ export function TodayPage({ goTo }: PageProps) {
               weight: running ? 4 : 3,
               dashed: i === 1 && !running,
               flow: running,
-              label: timed?.trainNo ?? (i === 0 ? trip.first.trainNo : trip.second.trainNo),
+              label: timed?.trainNo ?? (i === 0 ? trip.first.trainNo : (trip.second?.trainNo ?? '')),
             });
           });
         }
-        const [a, b, c] = [trip.first.from, trip.first.to, trip.second.to].map((n) => places[n]);
+        const [a, b] = [trip.first.from, trip.first.to].map((n) => places[n]);
+        const c = trip.second ? places[trip.second.to] : null;
         const fog = tripFog(trip);
         const dense = (name: string) => fog.some((p) => p.place === name && ['dense', 'very dense'].includes(fogLevel(p.visibilityM)));
         // Now: the connection's risk. Ahead: what the fog will be like then.
@@ -201,8 +202,8 @@ export function TodayPage({ goTo }: PageProps) {
           }
         };
         if (a) station(`${trip.id}-a`, trip.first.from, a, false);
-        if (b) station(`${trip.id}-b`, trip.first.to, b, true);
-        if (c) station(`${trip.id}-c`, trip.second.to, c, false);
+        if (b) station(`${trip.id}-b`, trip.first.to, b, !!trip.second);
+        if (c && trip.second) station(`${trip.id}-c`, trip.second.to, c, false);
       }
     }
     if (show('air')) {
@@ -554,7 +555,10 @@ function Listen({
     const parts: string[] = [];
     if (trip) {
       const { trip: x, live } = trip;
-      if (live.level === 'missed') {
+      if (!x.second) {
+        const v = tripVerdict(x, live, (_en, hi) => hi);
+        parts.push(`${x.first.trainNo}: ${v.title}। ${v.sub}।`);
+      } else if (live.level === 'missed') {
         parts.push(`${x.first.trainNo} ट्रेन ${x.first.delayMin ?? 0} मिनट लेट है, ${x.second.trainNo} छूट सकती है।`);
         if (live.nextOption) parts.push(`दूसरा विकल्प ${live.nextOption.trainNo} है, ${istClock(live.nextOption.scheduledDep)} पर।`);
       } else if (live.level === 'tight') {

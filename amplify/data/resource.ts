@@ -26,8 +26,9 @@ const schema = a
       .model({
         label: a.string(),
         first: a.ref('Leg').required(),
-        second: a.ref('Leg').required(),
-        transferMin: a.integer().required(),
+        /** The connecting train; empty for a direct train. */
+        second: a.ref('Leg'),
+        transferMin: a.integer(),
         alternatives: a.ref('Alternative').array(),
         active: a.boolean().default(true),
         lastLevel: a.ref('RiskLevel'),

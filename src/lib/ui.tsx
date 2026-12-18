@@ -154,7 +154,7 @@ export function toLocalInput(d: Date): string {
 export const clock = (iso?: string | null) =>
   iso
     ? new Date(iso)
-        .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })
+        .toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
         .toUpperCase()
     : '—';
 

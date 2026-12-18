@@ -339,3 +339,18 @@ test('route: traveller waits at the change between trains', () => {
   assert.deepEqual(whereAt(legs, 120), { leg: 1, frac: 0, trainNo: 'B', moving: false });
   assert.equal(whereAt(legs, 300).frac, 1);
 });
+
+test('fog: a direct train is judged by how late it gets in', () => {
+  const now = new Date('2026-12-18T08:00:00Z');
+  const first = { trainNo: '12560', from: 'New Delhi', to: 'Indore', scheduledDep: '2026-12-18T08:00:00Z', scheduledArr: '2026-12-18T18:00:00Z' };
+  const fresh = now.toISOString();
+  const onTime = assessConnection({ first: { ...first, delayMin: 0, delayUpdatedAt: fresh } }, now);
+  assert.equal(onTime.level, 'safe');
+  assert.equal(onTime.lateMin, 0);
+  assert.match(onTime.message, /should reach Indore/);
+  assert.equal(assessConnection({ first: { ...first, delayMin: 35, delayUpdatedAt: fresh } }, now).level, 'tight');
+  assert.equal(assessConnection({ first: { ...first, delayMin: 90, delayUpdatedAt: fresh } }, now).level, 'missed');
+  // Never reported, and dense fog on the way: doubt alone makes it "may run late".
+  const foggy = assessConnection({ first, fog: [{ place: 'Indore', at: first.scheduledArr, visibilityM: 80 }] }, now);
+  assert.equal(foggy.level, 'tight');
+});
