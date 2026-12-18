@@ -1,15 +1,20 @@
 import { Amplify } from 'aws-amplify';
 import { getCurrentUser } from 'aws-amplify/auth';
 import { generateClient } from 'aws-amplify/data';
-import { getUrl, uploadData } from 'aws-amplify/storage';
 import type { Schema } from '../../amplify/data/resource';
-import { LOCAL_USER, createLocalClient, localMediaUrl, localUpload } from './local';
+import { LOCAL_USER, createLocalClient } from './local';
 
 // amplify_outputs.json is written by `npm run sandbox`. Without it the app runs
 // in local preview mode: sample data, kept in the browser, no AWS calls.
 const found = import.meta.glob('../../amplify_outputs.json', { eager: true, import: 'default' });
 const outputs = Object.values(found)[0] as Parameters<typeof Amplify.configure>[0] | undefined;
-if (outputs) Amplify.configure(outputs);
+// Every data call signs in through the user pool, so the client never needs
+// identity-pool credentials. Leaving the pool out stops Amplify fetching them on
+// each request, which Cognito rate-limits when many requests start together.
+if (outputs) {
+  const { identity_pool_id: _unused, ...auth } = (outputs as { auth?: Record<string, unknown> }).auth ?? {};
+  Amplify.configure({ ...outputs, auth } as Parameters<typeof Amplify.configure>[0]);
+}
 
 // Demo: the same in-browser client with a seeded winter day, so anyone can
 // try the app without an account. Turned on by ?demo, remembered for the tab.
@@ -36,27 +41,6 @@ export type Model<K extends keyof Schema> = Schema[K]['type'];
 
 export async function currentUserId(): Promise<string> {
   return localMode ? LOCAL_USER : (await getCurrentUser()).userId;
-}
-
-/** Upload a recipe recording to recipes/{identityId}/{recipeId}/source.{ext}; returns its path. */
-export async function uploadRecording(recipeId: string, file: File, onProgress: (pct: number) => void): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? 'mp4';
-  if (localMode) return localUpload(`recipes/local/${recipeId}/source.${ext}`, file, onProgress);
-  const { path } = await uploadData({
-    path: ({ identityId }) => `recipes/${identityId}/${recipeId}/source.${ext}`,
-    data: file,
-    options: {
-      contentType: file.type,
-      onProgress: ({ transferredBytes, totalBytes }) =>
-        totalBytes && onProgress(Math.round((transferredBytes / totalBytes) * 100)),
-    },
-  }).result;
-  return path;
-}
-
-export async function mediaUrl(path: string): Promise<string | null> {
-  if (localMode) return localMediaUrl(path);
-  return (await getUrl({ path })).url.toString();
 }
 
 /** JSON fields come back as strings or objects depending on the path; normalise. */

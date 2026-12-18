@@ -2,9 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assessConnection, shouldAlert, staleness } from './fog.ts';
 import { assessGround, categorise, cleanestHours, rankGrounds } from './air.ts';
-import { findVagueQuantities, flagVagueness, segmentsFromTranscribe } from './recipe.ts';
 import { remainingNeed, suggestPickups } from './relief.ts';
-import { structureFromText } from './recipe-rules.ts';
 import { bestWindows, biasFactor, buildAirForecast, fogLevel, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 
@@ -102,37 +100,6 @@ test('air: cleanest hours bucket by IST', () => {
   ]);
   assert.deepEqual(hrs[0], { hour: 15, pm25: 60 });
   assert.equal(hrs[1].hour, 5);
-});
-
-test('recipe: finds Hinglish vague amounts', () => {
-  assert.deepEqual(findVagueQuantities('Ab thoda sa ghee daalo, aur cheeni andaaz se'), ['thoda sa', 'andaaz se']);
-});
-
-test('recipe: flags ingredients without amounts', () => {
-  const r = flagVagueness({
-    title: 'Halwa',
-    ingredients: [{ item: 'carrots', amount: '1 kg' }, { item: 'ghee' }],
-    steps: [{ order: 1, instruction: 'Add a pinch of cardamom', cues: [], askTheCook: [] }],
-  });
-  assert.equal(r.ingredients[0].vague, false);
-  assert.equal(r.ingredients[1].vague, true);
-  assert.deepEqual(r.steps[0].askTheCook, ['a pinch']);
-});
-
-test('recipe: transcribe items group into timed segments', () => {
-  const segs = segmentsFromTranscribe({
-    results: {
-      items: [
-        { type: 'pronunciation', start_time: '1.0', end_time: '1.4', alternatives: [{ content: 'Gajar' }] },
-        { type: 'pronunciation', start_time: '1.5', end_time: '2.0', alternatives: [{ content: 'kaddukas' }] },
-        { type: 'punctuation', alternatives: [{ content: '.' }] },
-        { type: 'pronunciation', start_time: '3.0', end_time: '3.5', alternatives: [{ content: 'Ghee' }] },
-      ],
-    },
-  });
-  assert.equal(segs.length, 2);
-  assert.equal(segs[0].text, 'Gajar kaddukas.');
-  assert.equal(segs[1].startSec, 3);
 });
 
 test('relief: nearest bundles fill a need, each used once', () => {
@@ -242,73 +209,6 @@ test('forecast: built forecast applies station bias to next 24h', () => {
   assert.equal(f.next24.length, 24);
 });
 
-const HALWA =
-  'Pehle 1 kg gajar ko ghis lijiye. Phir kadhai mein 2 chammach ghee garam karo. ' +
-  'Gajar daal ke bhuno jab tak gajar naram na ho jaye. Ab aadha litre doodh daalo aur pakao. ' +
-  'Cheeni andaaz se daal do, aur thodi si elaichi. Haan. Pakate raho until the ghee separates from the sides.';
-
-test('recipe rules: steps, ingredients with amounts, and vague ones flagged', () => {
-  const r = structureFromText('Gajar ka halwa', HALWA);
-  assert.equal(r.method, 'rules');
-  const by = Object.fromEntries(r.ingredients.map((i) => [i.item.split(' ')[0], i]));
-  assert.equal(by.Carrots.amount, '1 kg');
-  assert.equal(by.Ghee.amount, '2 chammach');
-  assert.equal(by.Milk.amount, 'aadha litre');
-  assert.equal(by.Sugar.vague, true);
-  assert.equal(by.Sugar.amount, 'andaaz se');
-  assert.equal(by.Cardamom.amount, 'thodi si');
-  // "daal do" is the verb "put in", not lentils.
-  assert.equal(by.Lentils, undefined);
-  // "Haan." is folded into the previous step rather than standing alone.
-  assert.ok(r.steps.every((s) => s.instruction.split(/\s+/).length >= 4));
-  assert.deepEqual(r.steps.map((s) => s.order), r.steps.map((_, i) => i + 1));
-});
-
-test('recipe rules: cues and ask-the-cook per step', () => {
-  const r = structureFromText('Halwa', HALWA);
-  const bhuno = r.steps.find((s) => /bhuno/.test(s.instruction))!;
-  assert.deepEqual(bhuno.cues, ['jab tak gajar naram na ho jaye']);
-  const cheeni = r.steps.find((s) => /Cheeni/.test(s.instruction))!;
-  assert.deepEqual(cheeni.askTheCook.sort(), ['andaaz se', 'thodi si']);
-  const last = r.steps[r.steps.length - 1];
-  assert.ok(last.cues.some((c) => c.startsWith('until the ghee separates')));
-});
-
-test('recipe rules: timed segments keep start times', () => {
-  const r = structureFromText('Halwa', [
-    { startSec: 0, endSec: 5, text: 'Pehle gajar ko achhe se ghis lijiye.' },
-    { startSec: 42, endSec: 50, text: 'Phir ghee garam karke gajar bhuno.' },
-  ]);
-  assert.deepEqual(r.steps.map((s) => s.startSec), [0, 42]);
-});
-
-test('recipe rules: Hindi dictation in Devanagari', () => {
-  const r = structureFromText(
-    'गाजर का हलवा',
-    'पहले एक किलो गाजर कद्दूकस कर लीजिए। फिर कढ़ाई में दो चम्मच घी गरम करो। गाजर डाल के भूनो जब तक गाजर नरम न हो जाए। चीनी अंदाज़ से डाल दो और थोड़ी सी इलायची।',
-  );
-  const by = Object.fromEntries(r.ingredients.map((i) => [i.item.split(' ')[0], i]));
-  assert.equal(by.Carrots.amount, 'एक किलो');
-  assert.equal(by.Ghee.amount, 'दो चम्मच');
-  assert.equal(by.Sugar.vague, true);
-  assert.equal(by.Cardamom.amount, 'थोड़ी सी');
-  assert.equal(by.Lentils, undefined); // डाल (put in) is not दाल (lentils)
-  assert.equal(r.steps.length, 4);
-  assert.deepEqual(r.steps[2].cues, ['जब तक गाजर नरम न हो जाए']);
-});
-
-test('recipe rules: decimals are not sentence breaks', () => {
-  const r = structureFromText('Kheer', 'Ek bartan mein 1.5 litre doodh ubaalo. Phir chawal daalo aur pakao.');
-  assert.equal(r.ingredients.find((i) => i.item.startsWith('Milk'))?.amount, '1.5 litre');
-  assert.equal(r.steps.length, 2);
-});
-
-test('recipe rules: in "jab X tab Y" only X is the cue', () => {
-  const r = structureFromText('Poha', 'Do cup poha dho lo. Rai daalo, jab rai chatakne lage tab pyaaz daalo.');
-  assert.deepEqual(r.steps[1].cues, ['jab rai chatakne lage']);
-  assert.equal(r.ingredients.find((i) => i.item.includes('poha'))?.amount, 'Do cup');
-});
-
 test('forecast: smooth lookup blends between hours', () => {
   const s = [{ at: t(0), value: 100 }, { at: t(60), value: 200 }];
   assert.equal(valueAtSmooth(s, Date.parse(t(15))), 125);
@@ -365,25 +265,6 @@ test('air: PM2.5 to India AQI follows the national breakpoints', async () => {
   assert.equal(aqiFromPm25(250), 400);
   assert.equal(aqiFromPm25(105), 250);
   assert.equal(aqiFromPm25(900), 500);
-});
-
-import { findTimers, prettyNumber, scaleAmount, servingCount } from './kitchen.ts';
-
-test('timers are found in spoken steps', () => {
-  assert.deepEqual(findTimers('Bhuno 8-10 minute tak, phir dhak do'), [{ label: '8-10 minute', seconds: 600 }]);
-  assert.equal(findTimers('das minat pakao')[0].seconds, 600);
-  assert.equal(findTimers('Simmer for 1 hour')[0].seconds, 3600);
-  assert.equal(findTimers('Add 2 cups of milk').length, 0);
-});
-
-test('amounts scale and keep their units', () => {
-  assert.equal(scaleAmount('1 1/2 cups', 2), '3 cups');
-  assert.equal(scaleAmount('½ kg', 3), '1½ kg');
-  assert.equal(scaleAmount('2-3 tbsp', 2), '4–6 tbsp');
-  assert.equal(scaleAmount('thoda sa', 2), 'thoda sa');
-  assert.equal(scaleAmount('1 kg', 2), '2 kg');
-  assert.equal(prettyNumber(0.333), '⅓');
-  assert.equal(servingCount('serves 4 people'), 4);
 });
 
 import { remainingNeed as remaining } from './relief.ts';

@@ -1,8 +1,6 @@
 import { a, defineData, type ClientSchema } from '@aws-amplify/backend';
 import { fogCheck } from '../functions/fog-check/resource';
 import { airSync } from '../functions/air-sync/resource';
-import { recipeAgent } from '../functions/recipe-agent/resource';
-import { recipeStart } from '../functions/recipe-start/resource';
 
 const schema = a
   .schema({
@@ -45,7 +43,7 @@ const schema = a
     // ---------- Alerts shown in-app, created by background checks ----------
     Alert: a
       .model({
-        source: a.enum(['fog', 'air', 'relief', 'kitchen']),
+        source: a.enum(['fog', 'air', 'relief']),
         title: a.string().required(),
         body: a.string(),
         refId: a.id(),
@@ -70,22 +68,6 @@ const schema = a
         /** AirForecast from shared/forecast.ts */
         forecast: a.json(),
         latestAt: a.datetime(),
-        owner: a.string(),
-      })
-      .authorization((allow) => [allow.owner()]),
-
-    // ---------- Kitchen: spoken recipes ----------
-    Recipe: a
-      .model({
-        title: a.string().required(),
-        cook: a.string(),
-        status: a.enum(['UPLOADING', 'TRANSCRIBING', 'STRUCTURING', 'READY', 'FAILED']),
-        videoKey: a.string(),
-        /** StructuredRecipe from shared/recipe.ts */
-        recipe: a.json(),
-        /** What the cook said, typed, dictated or transcribed */
-        transcript: a.string(),
-        error: a.string(),
         owner: a.string(),
       })
       .authorization((allow) => [allow.owner()]),
@@ -158,21 +140,10 @@ const schema = a
         a.handler.custom({ dataSource: a.ref('Bundle'), entry: './releaseBundle.js' }),
         a.handler.custom({ dataSource: a.ref('Need'), entry: './fulfilNeed.js' }),
       ]),
-
-    // Starts work on a recipe: transcribes the upload, or structures text the
-    // user typed or dictated. Failures mark the recipe FAILED and reach the app.
-    startRecipe: a
-      .mutation()
-      .arguments({ recipeId: a.id().required(), transcript: a.string() })
-      .returns(a.boolean())
-      .authorization((allow) => [allow.authenticated()])
-      .handler(a.handler.function(recipeStart)),
   })
   .authorization((allow) => [
     allow.resource(fogCheck),
     allow.resource(airSync),
-    allow.resource(recipeAgent),
-    allow.resource(recipeStart),
   ]);
 
 export type Schema = ClientSchema<typeof schema>;

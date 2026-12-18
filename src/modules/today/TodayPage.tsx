@@ -1,6 +1,6 @@
 import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, CookingPot, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
 import { categorise } from '../../../shared/air';
 import { biasFactor, fogLevel, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
@@ -31,7 +31,6 @@ export function useWinter() {
   const [alerts, setAlerts] = useState<Model<'Alert'>[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [grounds, setGrounds] = useState<Ground[]>([]);
-  const [recipes, setRecipes] = useState<Model<'Recipe'>[]>([]);
   const [relief, setRelief] = useState({
     points: [] as Model<'CollectionPoint'>[],
     shelters: [] as Model<'Shelter'>[],
@@ -54,7 +53,6 @@ export function useWinter() {
       client.models.Alert.observeQuery().subscribe({ next: ({ items }) => setAlerts([...items]) }),
       client.models.Trip.observeQuery().subscribe({ next: ({ items }) => setTrips([...items]) }),
       client.models.Ground.observeQuery().subscribe({ next: ({ items }) => setGrounds([...items]) }),
-      client.models.Recipe.observeQuery().subscribe({ next: ({ items }) => setRecipes([...items]) }),
     ];
     void loadRelief();
     const t = setInterval(loadRelief, 15_000);
@@ -64,11 +62,11 @@ export function useWinter() {
     };
   }, [loadRelief]);
 
-  return { alerts, trips, grounds, recipes, relief };
+  return { alerts, trips, grounds, relief };
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, recipes, relief } = useWinter();
+  const { alerts, trips, grounds, relief } = useWinter();
   const { lang, t } = useLang();
   const [focus, setFocus] = useState<Focus>('all');
   const show = (k: Layer) => focus === 'all' || focus === k;
@@ -148,9 +146,6 @@ export function TodayPage({ goTo }: PageProps) {
   );
   const waiting = relief.bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
 
-  // Kitchen
-  const latestRecipe = [...recipes].filter((r) => r.status === 'READY').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  const cooking = recipes.filter((r) => r.status === 'TRANSCRIBING' || r.status === 'STRUCTURING').length;
 
   const { pins, lines } = useMemo(() => {
     const pins: Pin[] = [];
@@ -339,9 +334,7 @@ export function TodayPage({ goTo }: PageProps) {
             const pm = parseJson<GroundAssessment>(grounds.find((g) => g.id === a.refId)?.latest)?.pm25;
             return pm == null ? 'tight' : bandTone(categorise(pm));
           })()
-        : a.source === 'kitchen'
-          ? 'safe'
-          : 'tight';
+        : 'tight';
 
   const later = hq !== 0 || focus === 'air' ? ahead(hq) : null;
   const headline: { tone?: 'go' | 'stop' | 'sodium'; text: ReactNode } = later
@@ -472,20 +465,6 @@ export function TodayPage({ goTo }: PageProps) {
                 : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम')
           }
           sub={t(`${waiting} items waiting at collection points`, `संग्रह केंद्रों पर ${waiting} चीज़ें रखी हैं`)}
-        />
-        <Row
-          Icon={CookingPot}
-          tab="kitchen"
-          goTo={goTo}
-          tone="neutral"
-          title={latestRecipe ? (parseJson<{ title?: string }>(latestRecipe.recipe)?.title ?? latestRecipe.title) : t('No recipes yet', 'अभी कोई रेसिपी नहीं')}
-          sub={
-            cooking
-              ? t(`${cooking} more being written up`, `${cooking} और लिखी जा रही हैं`)
-              : latestRecipe
-                ? t(`Ready${latestRecipe.cook ? `, as ${latestRecipe.cook} makes it` : ''}`, `तैयार${latestRecipe.cook ? `, ${latestRecipe.cook} के तरीक़े से` : ''}`)
-                : t('Record someone cooking', 'किसी को खाना बनाते रिकॉर्ड करें')
-          }
         />
       </div>
 

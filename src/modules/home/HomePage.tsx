@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, CookingPot, HandHeart, Map as MapIcon, TrainFront, Wind, type LucideIcon } from 'lucide-react';
+import { ChevronRight, HandHeart, Map as MapIcon, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { assessConnection } from '../../../shared/fog';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
@@ -26,7 +26,7 @@ interface Card {
 /** The front door: a winter scene and one card per part of the app, each with what matters there right now. */
 export function HomePage({ goTo }: PageProps) {
   const { lang, t } = useLang();
-  const { alerts, trips, grounds, recipes, relief } = useWinter();
+  const { alerts, trips, grounds, relief } = useWinter();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30_000);
@@ -59,8 +59,6 @@ export function HomePage({ goTo }: PageProps) {
       .map((n) => n.shelterId),
   ).size;
 
-  const ready = recipes.filter((r) => r.status === 'READY').length;
-  const writing = recipes.filter((r) => r.status === 'TRANSCRIBING' || r.status === 'STRUCTURING').length;
   const unread = alerts.filter((a) => !a.read).length;
 
   const cards: Card[] = [
@@ -89,14 +87,6 @@ export function HomePage({ goTo }: PageProps) {
       status: air ? `${air.title}, ${ranked[0].g.name}` : t('Add a ground', 'ग्राउंड जोड़ें'),
     },
     {
-      tab: 'kitchen',
-      Icon: CookingPot,
-      name: t('Andaaz Se', 'अंदाज़ से'),
-      about: t("Family recipes, from the cook's own words", 'घर की रेसिपी, बनाने वाले की ज़ुबानी'),
-      tone: writing ? 'tight' : ready ? 'safe' : 'neutral',
-      status: writing ? t(`${writing} being written up`, `${writing} लिखी जा रही है`) : t(`${ready} recipe${ready === 1 ? '' : 's'} ready`, `${ready} रेसिपी तैयार`),
-    },
-    {
       tab: 'relief',
       Icon: HandHeart,
       name: t('Blanket Run', 'कंबल सेवा'),
@@ -112,13 +102,13 @@ export function HomePage({ goTo }: PageProps) {
         <p className="text-sm font-medium text-ice-deep">{stamp}</p>
         <h1 className="board mt-1 text-4xl text-ink sm:text-[56px] lg:text-[72px]">{greeting}</h1>
         <p className="mt-3 max-w-[46ch] text-base text-muted lg:text-lg">
-          {t('A calmer winter: trains through fog, air you can play in, recipes and warm clothes.', 'सुकून भरी सर्दी: कोहरे में ट्रेन, खेलने लायक हवा, रेसिपी और गर्म कपड़े।')}
+          {t('A calmer winter: trains through fog, air you can play in and warm clothes for those out in the cold.', 'सुकून भरी सर्दी: कोहरे में ट्रेन, खेलने लायक हवा और ठंड में बाहर रहने वालों के लिए गर्म कपड़े।')}
         </p>
       </section>
 
       <section className="relative z-10 mx-auto mt-8 w-full max-w-5xl px-4 lg:mt-10 lg:px-10">
         <h2 className="sr-only">{t('Where to?', 'कहाँ जाना है?')}</h2>
-        <ul className="grid gap-x-3 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-x-3 gap-y-5 sm:grid-cols-2">
           {cards.map((c, i) => (
             <li key={c.tab} className="polar-card snowcap min-w-0" style={{ animationDelay: `${120 + i * 70}ms` }}>
               <button

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { I18n } from 'aws-amplify/utils';
 import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
-import { ArrowLeft, CookingPot, HandHeart, LogOut, Map as MapIcon, Snowflake, TrainFront, Wind, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, HandHeart, LogOut, Map as MapIcon, Snowflake, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { demoMode, hasBackend, leaveDemo, localMode } from './lib/amplify';
 import { Landing } from './Landing';
 import { cx } from './lib/ui';
@@ -13,7 +13,6 @@ import { HomePage } from './modules/home/HomePage';
 import { TodayPage } from './modules/today/TodayPage';
 import { FogPage } from './modules/fog/FogPage';
 import { AirPage } from './modules/air/AirPage';
-import { KitchenPage } from './modules/kitchen/KitchenPage';
 import { ReliefPage } from './modules/relief/ReliefPage';
 
 const TABS = [
@@ -21,7 +20,6 @@ const TABS = [
   { id: 'today', short: 'Today', hi: 'आज', Icon: MapIcon, Page: TodayPage },
   { id: 'fog', short: 'Trains', hi: 'ट्रेन', Icon: TrainFront, Page: FogPage },
   { id: 'air', short: 'Air', hi: 'हवा', Icon: Wind, Page: AirPage },
-  { id: 'kitchen', short: 'Kitchen', hi: 'रसोई', Icon: CookingPot, Page: KitchenPage },
   { id: 'relief', short: 'Blankets', hi: 'कंबल', Icon: HandHeart, Page: ReliefPage },
 ] as const satisfies readonly { id: TabId; short: string; hi: string; Icon: LucideIcon; Page: unknown }[];
 

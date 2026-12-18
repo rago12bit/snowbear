@@ -1,4 +1,4 @@
-import { CookingPot, HandHeart, TrainFront, Wind, type LucideIcon } from 'lucide-react';
+import { HandHeart, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { startDemo } from './lib/amplify';
 import { Button, Signal, type Tone } from './lib/ui';
 import { useT } from './lib/i18n';
@@ -29,14 +29,6 @@ const ROWS: Row[] = [
       'North Campus ground clears to about 58 by mid-afternoon, from 255 this morning.',
       'नॉर्थ कैंपस ग्राउंड पर हवा सुबह के 255 से दोपहर तक लगभग 58 हो जाएगी।',
     ],
-  },
-  {
-    Icon: CookingPot,
-    name: ['Kitchen', 'रसोई'],
-    who: ["Dadi's halwa, written down", 'दादी का हलवा, लिखा हुआ'],
-    tone: 'neutral',
-    verdict: ['Add ghee, “thoda sa”', 'घी डालें, “थोड़ा सा”'],
-    detail: ['Look for ghee separating at the edges. Ask Dadi how much.', 'देखें कि घी किनारों पर अलग होने लगे। दादी से पूछें कितना।'],
   },
   {
     Icon: HandHeart,
@@ -74,7 +66,7 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
           <h1 className="board max-w-[14ch] text-[56px] sm:text-[76px] lg:text-[92px]">{t('Winter, one call at a time.', 'सर्दी, एक-एक फ़ैसला।')}</h1>
           <p className="mt-6 max-w-[52ch] text-lg leading-relaxed text-muted">
             {t(
-              "Fog that wrecks a train connection, smog that cancels practice, a recipe nobody wrote down, a pile of blankets that hasn't reached a shelter. Snowbear turns each into one clear answer.",
+              "Fog that wrecks a train connection, smog that cancels practice, a pile of blankets that hasn't reached a shelter. Snowbear turns each into one clear answer.",
               'कोहरा जो ट्रेन का कनेक्शन बिगाड़ दे, धुंध जो प्रैक्टिस रुकवा दे, एक रेसिपी जो किसी ने लिखी नहीं, कंबलों का ढेर जो रैन बसेरे तक नहीं पहुँचा। Snowbear हर एक का एक साफ़ जवाब देता है।',
             )}
           </p>
@@ -114,8 +106,8 @@ export function Landing({ onSignIn }: { onSignIn: () => void }) {
 
         <p className="mt-10 max-w-[70ch] text-sm leading-relaxed text-muted">
           {t(
-            'Runs on AWS: Amplify, Cognito, AppSync, DynamoDB, Lambda, EventBridge, S3, Amazon Transcribe and Amazon Bedrock with Strands Agents. Weather and air forecasts from Open-Meteo, station readings from OpenAQ.',
-            'AWS पर चलता है: Amplify, Cognito, AppSync, DynamoDB, Lambda, EventBridge, S3, Amazon Transcribe और Strands Agents के साथ Amazon Bedrock। मौसम और हवा का पूर्वानुमान Open-Meteo से, स्टेशन रीडिंग OpenAQ से।',
+            'Runs on AWS: Amplify, Cognito, AppSync, DynamoDB, Lambda and EventBridge. Night shelters from the Delhi Urban Shelter Improvement Board. Weather and air forecasts from Open-Meteo, station readings from OpenAQ.',
+            'AWS पर चलता है: Amplify, Cognito, AppSync, DynamoDB, Lambda और EventBridge। रैन बसेरे दिल्ली शहरी आश्रय सुधार बोर्ड से। मौसम और हवा का पूर्वानुमान Open-Meteo से, स्टेशन रीडिंग OpenAQ से।',
           )}
         </p>
       </main>
