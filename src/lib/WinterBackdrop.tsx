@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 /**
- * The sky behind every screen: pale ice blue, square pixel snow falling, a few
+ * The sky behind every screen: pale ice blue, round snow falling, a few
  * big flakes drifting, and stepped snow hills along the bottom edge. Fixed to
  * the window, so pages scroll over it.
  */
@@ -64,7 +64,7 @@ export function SnowHills({ className }: { className?: string }) {
   );
 }
 
-/** Square flakes of a few sizes, drifting down. Still when less motion is asked for. */
+/** Round flakes of a few sizes, drifting down. Still when less motion is asked for. */
 function PixelSnow() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -76,8 +76,9 @@ function PixelSnow() {
     const seed = () => {
       const n = Math.min(220, Math.round((w * h) / 8000));
       flakes = Array.from({ length: n }, () => {
-        const s = [2, 2, 3, 3, 4, 5][Math.floor(Math.random() * 6)];
-        return { x: Math.random() * w, y: Math.random() * h, s, v: 0.15 + s * 0.09 + Math.random() * 0.2, d: Math.random() * Math.PI * 2, a: 0.55 + Math.random() * 0.45 };
+        const r = [1, 1.3, 1.6, 2, 2.4, 3][Math.floor(Math.random() * 6)];
+        // Bigger flakes are nearer, so they fall faster.
+        return { x: Math.random() * w, y: Math.random() * h, s: r, v: 0.35 + r * 0.25 + Math.random() * 0.3, d: Math.random() * Math.PI * 2, a: 0.6 + Math.random() * 0.4 };
       });
     };
     const resize = () => {
@@ -93,7 +94,9 @@ function PixelSnow() {
       ctx.clearRect(0, 0, w, h);
       for (const f of flakes) {
         ctx.fillStyle = `rgba(255,255,255,${f.a})`;
-        ctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.s, 0, Math.PI * 2);
+        ctx.fill();
       }
     };
     resize();
@@ -110,7 +113,7 @@ function PixelSnow() {
       last = ms;
       for (const f of flakes) {
         f.y += f.v * dt;
-        f.x += Math.sin(ms / 1800 + f.d) * 0.25 * dt;
+        f.x += Math.sin(ms / 1500 + f.d) * 0.35 * dt;
         if (f.y > h + 6) {
           f.y = -6;
           f.x = Math.random() * w;
