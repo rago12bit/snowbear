@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LocateFixed, MapPin, Plus, RefreshCw, X } from 'lucide-react';
 import { categorise, rankGrounds, type GroundAssessment } from '../../../shared/air';
 import type { AirForecast } from '../../../shared/forecast';
-import { client, errorText, parseJson, type Model } from '../../lib/amplify';
+import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Pin } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
@@ -133,6 +133,14 @@ export function AirPage(_: PageProps) {
       </div>
 
       <p className="mt-8 text-xs text-muted">
+        {localMode && (
+          <>
+            {t(
+              'Sample day: these readings and the wind are made up to show how it works. Signed in, they come from the live sources below.',
+              'नमूना दिन: ये रीडिंग और हवा दिखाने के लिए बनाई गई हैं। साइन इन करने पर ये नीचे दिए असली स्रोतों से आती हैं।',
+            )}{' '}
+          </>
+        )}
         {t('Forecasts from', 'पूर्वानुमान')}{' '}
         <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">
           Open-Meteo.com
