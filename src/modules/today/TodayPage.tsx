@@ -1,6 +1,6 @@
 import { useRiders } from '../fog/riders';
 import { OfflineNote, save, saved, useLive, type LiveStatus } from '../../lib/live';
-import { KIND_LABEL, useOfficialShelters } from '../relief/data';
+import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, HandHeart, Layers, Loader2, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
@@ -25,6 +25,7 @@ import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
 import { useSpeech } from '../../lib/speech';
 import { AskSnowbear } from './Ask';
+import { askSuggestions, dayFacts } from './facts';
 import { BehindSnowbear } from './Behind';
 import type { Fact } from '../../../shared/assistant';
 
@@ -180,64 +181,12 @@ export function TodayPage({ goTo }: PageProps) {
   const waiting = relief.bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
 
   // What Ask Snowbear may answer from: the page's own verdicts, in plain sentences.
-  const facts: Fact[] = [];
-  {
-    const now = new Date(start);
-    facts.push({ topic: 'day', text: `It is ${istClock(now.toISOString())} on ${now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}` });
-    for (const { trip, live } of journeys) {
-      const v = tripVerdict(trip, live);
-      const what = trip.second
-        ? `Your journey on ${trip.first.trainNo} from ${trip.first.from} to ${trip.first.to}, changing to ${trip.second.trainNo} for ${trip.second.to}`
-        : `Your train ${trip.first.trainNo} from ${trip.first.from} to ${trip.first.to}`;
-      facts.push({ topic: 'trains', text: `${what}: ${v.title}. ${v.sub}` });
-      if (trip.first.delayMin) facts.push({ topic: 'trains', text: `${trip.first.trainNo} is running ${trip.first.delayMin} min late` });
-      for (const leg of [toInput(trip).first, ...(trip.second ? [toInput(trip).second!] : [])]) {
-        const c = crowd(leg);
-        if (!c) continue;
-        const ago = Math.max(1, Math.round((start - Date.parse(c.reportedAt)) / 60_000));
-        const late = c.delayMin ? `${c.delayMin} min late` : 'on time';
-        facts.push({
-          topic: 'trains',
-          text:
-            c.riders === 1
-              ? `1 other rider on ${leg.trainNo} reported it ${late}, ${ago} min ago`
-              : `${c.agree} of ${c.riders} other riders on ${leg.trainNo} agree it is about ${late}, newest report ${ago} min ago${c.onboard ? `; ${c.onboard} placed on the line by their phone` : ''}`,
-        });
-      }
-    }
-    const foggiest = stations
-      .map((p) => ({ name: p.name, vis: visAt(p.name, 0) }))
-      .filter((x): x is { name: string; vis: number } => x.vis !== undefined)
-      .sort((a, b) => a.vis - b.vis)[0];
-    if (foggiest) {
-      const level = fogLevel(foggiest.vis);
-      facts.push({
-        topic: 'trains',
-        text: level === 'none' ? 'No fog along your route right now' : `Fog now: ${level} at ${foggiest.name}, ${Math.round(foggiest.vis)} m visibility`,
-      });
-    }
-    for (const r of ranked) {
-      const v = airVerdict(r.assessment, r.forecast);
-      facts.push({ topic: 'air', text: `${r.g.name}: ${v.title}. ${v.sub}` });
-    }
-    const names = new Map<string, string>([...(officialShelters?.shelters ?? []), ...relief.shelters].map((x) => [x.id, x.name]));
-    const short = new Map<string, string[]>();
-    for (const n of relief.needs) {
-      const left = remainingNeed({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 }, plainBundles);
-      if (left > 0) short.set(n.shelterId, [...(short.get(n.shelterId) ?? []), `${left} ${KIND_LABEL[n.kind as ItemKind].toLowerCase()}`]);
-    }
-    for (const [id, list] of short) facts.push({ topic: 'blankets', text: `${names.get(id) ?? 'A night shelter'} still needs ${list.join(', ')}` });
-    if (relief.needs.length && !short.size) facts.push({ topic: 'blankets', text: 'Every night shelter that asked for warm clothes is covered' });
-    const atPoint = new Map<string, number>();
-    for (const b of relief.bundles) if (b.status === 'AVAILABLE') atPoint.set(b.pointId, (atPoint.get(b.pointId) ?? 0) + b.quantity);
-    for (const [id, n] of atPoint) facts.push({ topic: 'blankets', text: `${n} items are waiting for pickup at ${relief.points.find((x) => x.id === id)?.name ?? 'a collection point'}` });
-  }
-  const suggestions = [
-    journeys.length ? (journeys.some((j) => j.trip.second) ? 'Will I make my connection?' : 'Is my train late?') : null,
-    ranked.length ? 'When can the kids play outside?' : null,
-    relief.needs.length ? 'Which shelters need clothes?' : null,
-    "How's my day?",
-  ].filter((x): x is string => !!x);
+  const foggiest = stations
+    .map((p) => ({ name: p.name, vis: visAt(p.name, 0) }))
+    .filter((x): x is { name: string; vis: number } => x.vis !== undefined)
+    .sort((a, b) => a.vis - b.vis)[0];
+  const facts: Fact[] = dayFacts({ now: new Date(start), journeys, crowd, foggiest, ranked, relief, shelterNames: officialShelters?.shelters ?? [] });
+  const suggestions = askSuggestions(journeys, ranked, relief);
 
 
   const { pins, lines } = useMemo(() => {

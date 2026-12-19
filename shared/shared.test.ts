@@ -904,3 +904,38 @@ test('a backtest morning scores the windows each method picked', () => {
   // Too few measured hours: no verdict.
   assert.equal(backtestDay(actual.filter((_, i) => i < 30), now, cleanStart), null);
 });
+
+// ---------- The home screen's briefing ----------
+import { INTRO, brief } from './briefing.ts';
+
+test("the bear's briefing puts the most pressing thing first", () => {
+  const b = brief(
+    {
+      train: { level: 'missed', title: 'Likely to miss 15004', sub: 'Plan B: 12553 at 7:49 PM, 62% likely' },
+      air: { tone: 'tight', title: 'Wait till 3 PM', sub: 'AQI about 107 then', ground: 'Lodhi Garden lawn' },
+      blankets: { asked: 4, short: 3, waiting: 43 },
+      unread: 5,
+    },
+    'Good afternoon',
+  );
+  assert.deepEqual(b.lines.map((l) => l.tab), ['fog', 'air', 'relief']);
+  assert.equal(b.lines[0].text, 'Likely to miss 15004. Plan B: 12553 at 7:49 PM, 62% likely.');
+  assert.equal(b.lines[1].text, 'Lodhi Garden lawn: wait till 3 PM. AQI about 107 then.');
+  assert.equal(b.lines[2].text, '3 night shelters still need warm clothes, and 43 items are waiting for pickup.');
+  assert.deepEqual(b.actions.map((a) => a.label), ['See my train', 'Plan play time', 'Carry blankets', "Today's map"]);
+  assert.equal(b.actions[3].count, 5);
+  assert.ok(b.spoken.startsWith('Good afternoon. Likely to miss 15004.'));
+
+  // A safe train drops below a short shelter.
+  const calm = brief({ train: { level: 'safe', title: "You'll make it", sub: '92% likely' }, air: null, blankets: { asked: 1, short: 1, waiting: 1 }, unread: 0 });
+  assert.deepEqual(calm.lines.map((l) => l.tab), ['relief', 'fog']);
+  assert.equal(calm.lines[0].text, '1 night shelter still needs warm clothes, and 1 item is waiting for pickup.');
+  assert.deepEqual(calm.actions.map((a) => a.label), ['Carry blankets', 'See my train', 'Add a ground', "Today's map"]);
+  assert.equal(calm.actions[3].count, undefined);
+
+  // Nothing to watch yet: the bear introduces itself and offers the three starts.
+  const fresh = brief({ train: null, air: null, blankets: { asked: 0, short: 0, waiting: 0 }, unread: 0 });
+  assert.equal(fresh.lines.length, 0);
+  assert.equal(fresh.spoken, INTRO);
+  assert.deepEqual(fresh.actions.map((a) => a.label), ['Add a journey', 'Add a ground', 'Help a shelter']);
+});

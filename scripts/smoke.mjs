@@ -83,10 +83,14 @@ const mouse = async (x, y) => {
 };
 
 const checks = [
-  ['Sample day opens on Home with four cards', async () => {
+  ['Sample day opens on Home with the bear\'s briefing, and its buttons go there', async () => {
     await send('Page.navigate', { url: `${base}/?demo` });
     await sleep(3500);
-    return run(`expect(/Fog Watch/.test(text()) && /Clear Air/.test(text()) && /Blanket Run/.test(text()), 'cards missing'); return 'ok';`);
+    return run(`
+      expect(/Likely to miss 15004/.test(text()) && /night shelters? still needs?/.test(text()), 'briefing missing');
+      await press(/^See my train/);
+      expect(document.querySelector('main h1')?.innerText === 'Fog Watch', 'See my train did not open Trains');
+      return 'ok';`);
   }],
   ['Today: summary, alerts and a link through to Trains', () => run(`
     await tab('Today');

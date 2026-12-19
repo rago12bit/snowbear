@@ -13,7 +13,18 @@ interface Asked {
 }
 
 /** Questions about the day, answered only from what the page already shows. */
-export function AskSnowbear({ facts, suggestions }: { facts: Fact[]; suggestions: string[] }) {
+export function AskSnowbear({
+  facts,
+  suggestions,
+  compact = false,
+  placeholder = 'Ask about your trains, air or shelters',
+}: {
+  facts: Fact[];
+  suggestions: string[];
+  /** Just the box and the answer, for the home screen's bear. */
+  compact?: boolean;
+  placeholder?: string;
+}) {
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -37,13 +48,17 @@ export function AskSnowbear({ facts, suggestions }: { facts: Fact[]; suggestions
 
   const reading = asked && (playing === 'answer' || loading === 'answer');
   return (
-    <section className="mt-7" aria-labelledby="ask-title">
-      <h2 id="ask-title" className="flex items-center gap-2 text-lg font-semibold">
-        <Sparkles size={17} className="text-fog" /> Ask Snowbear
-      </h2>
-      <p className="mt-1 text-sm text-muted">Answers come only from the numbers on this page. AI words them, and every number is checked against them.</p>
+    <section className={compact ? '' : 'mt-7'} aria-labelledby={compact ? undefined : 'ask-title'} aria-label={compact ? 'Ask Snowbear' : undefined}>
+      {!compact && (
+        <>
+          <h2 id="ask-title" className="flex items-center gap-2 text-lg font-semibold">
+            <Sparkles size={17} className="text-fog" /> Ask Snowbear
+          </h2>
+          <p className="mt-1 text-sm text-muted">Answers come only from the numbers on this page. AI words them, and every number is checked against them.</p>
+        </>
+      )}
 
-      <div className="chip-row mt-3 flex gap-1.5 overflow-x-auto pb-1">
+      <div className={cx('chip-row flex gap-1.5 overflow-x-auto pb-1', compact ? 'mt-0' : 'mt-3')}>
         {suggestions.map((s) => (
           <Chip key={s} onClick={() => void ask(s)} disabled={busy} className="text-ink">
             {s}
@@ -52,15 +67,15 @@ export function AskSnowbear({ facts, suggestions }: { facts: Fact[]; suggestions
       </div>
 
       <form onSubmit={submit} className="mt-2 flex items-center gap-2 rounded-2xl border border-line bg-card p-1.5 pl-4 focus-within:border-fog">
-        <label htmlFor="ask-input" className="sr-only">
+        <label htmlFor={compact ? 'ask-home-input' : 'ask-input'} className="sr-only">
           Your question
         </label>
         <input
-          id="ask-input"
+          id={compact ? 'ask-home-input' : 'ask-input'}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={300}
-          placeholder="Ask about your trains, air or shelters"
+          placeholder={placeholder}
           className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-muted"
           disabled={busy}
           autoComplete="off"
