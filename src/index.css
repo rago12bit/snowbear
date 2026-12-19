@@ -905,3 +905,26 @@ html[data-nav='back']::view-transition-new(page) {
   border-radius: 2px;
   background: var(--color-line);
 }
+
+/* Clear Air: the best ground's coming hours, one block each. */
+.air-hero {
+  box-shadow: 0 18px 40px -22px rgb(12 27 52 / 0.35), 0 2px 6px -2px rgb(12 27 52 / 0.08);
+}
+.air-hour:hover {
+  transform: scaleY(1.08);
+}
+.air-hour.is-on {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.air-midnight::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: -6px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--color-ink);
+  opacity: 0.35;
+}

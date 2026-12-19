@@ -11,7 +11,7 @@ import { MapView, type Mover, type Pin } from '../../lib/MapView';
 import { airSeriesAt, useAirSpan } from '../../lib/airflow';
 import { AirChart } from './AirChart';
 import type { PageProps } from '../../lib/nav';
-import { Board, Button, Empty, ErrorNote, Field, Input, cx } from '../../lib/ui';
+import { Button, Empty, ErrorNote, Field, Input, SIGNAL, cx, type Tone } from '../../lib/ui';
 import { BAND_HI, agoT, useLang, useT, type T } from '../../lib/i18n';
 import { BAND_COLOR, airVerdict, istClock, windowLabel } from './bands';
 
@@ -195,14 +195,17 @@ export function AirPage(_: PageProps) {
       <ErrorNote message={note} />
 
       {best && v && (
-        <div className="mt-5">
-          <p className="mb-2 text-sm text-muted">
-            {t('Best pick', 'सबसे अच्छा')}: {best.ground.name}
-          </p>
-          <Board tone={v.tone} sub={v.sub}>
-            {v.title}
-          </Board>
-        </div>
+        <AirHero
+          name={best.ground.name}
+          verdict={v}
+          series={span[best.ground.id]}
+          forecast={best.forecast}
+          nowPm={best.assessment.pm25}
+          now={now}
+          at={atOf(best.ground.id)}
+          isNow={isNowAt(best.ground.id)}
+          onAt={setAtOf(best.ground.id)}
+        />
       )}
 
       <div className="mt-6 space-y-3">
@@ -423,6 +426,133 @@ function AirWorkings({ a, f }: { a: GroundAssessment; f: AirForecast | null }) {
 }
 
 const shortTime = (ms: number) => new Date(ms).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/am|pm/, (x) => x.toUpperCase());
+
+const HOUR = 3_600_000;
+
+/**
+ * The best ground's verdict over its coming hours, one block per hour in the
+ * colour of its AQI band, with the cleanest window bracketed. Tap an hour to
+ * see it on the map and the ground's chart.
+ */
+function AirHero({
+  name,
+  verdict,
+  series,
+  forecast,
+  nowPm,
+  now,
+  at,
+  isNow,
+  onAt,
+}: {
+  name: string;
+  verdict: { tone: Tone; title: string; sub: string };
+  series?: HourValue[];
+  forecast: AirForecast | null;
+  nowPm: number | null;
+  now: number;
+  at: number;
+  isNow: boolean;
+  onAt: (ms: number) => void;
+}) {
+  const t = useT();
+  const w = forecast?.windows[0];
+  // Blocks start on the clock's hours (in India, UTC hours fall on the half hour).
+  const base = new Date(now).setMinutes(0, 0, 0);
+  // At least a day, and far enough to show the window in full.
+  const count = Math.min(36, Math.max(24, w ? Math.ceil((Date.parse(w.end) - base) / HOUR) + 2 : 24));
+  const fromNext = (ms: number) => forecast?.next24.find((h) => Math.abs(Date.parse(h.at) - ms) < HOUR / 2)?.value;
+  const hours = Array.from({ length: count }, (_, i) => {
+    const ms = i === 0 ? now : base + i * HOUR;
+    const pm = i === 0 && nowPm !== null ? nowPm : ((series && valueAtSmooth(series, ms)) ?? fromNext(base + i * HOUR));
+    const h = new Date(base + i * HOUR).getHours();
+    return { i, ms, pm: pm === undefined ? null : Math.round(pm), h, dark: h < 6 || h >= 19 };
+  });
+  if (hours.every((x) => x.pm === null)) return null;
+  const picked = isNow ? 0 : Math.max(0, Math.min(count - 1, Math.round((at - base) / HOUR)));
+  const cur = hours[picked];
+  const wFrom = w ? Math.round((Date.parse(w.start) - base) / HOUR) : -1;
+  const wLen = w ? Math.round((Date.parse(w.end) - Date.parse(w.start)) / HOUR) : 0;
+  const showW = w && wFrom >= 0 && wFrom + wLen <= count;
+  const wColor = w ? BAND_COLOR[categorise(w.pm25)] : undefined;
+  const ticks = hours.filter((x) => x.i === 0 || (x.h % 6 === 0 && x.i >= Math.ceil(count / 6) && x.i <= count - 2));
+  const when = (x: (typeof hours)[number]) => {
+    const d = new Date(base + x.i * HOUR);
+    const tomorrow = d.getDate() !== new Date(now).getDate();
+    return x.i === 0 ? t('Now', 'अभी') : `${istClock(d.toISOString())}${tomorrow ? t(' tomorrow', ' कल') : ''}`;
+  };
+  return (
+    <section className="air-hero mt-5 rounded-3xl border border-white bg-card px-5 pt-5 pb-4">
+      <p className="text-sm text-muted">{t(`Best pick: ${name}`, `सबसे अच्छा: ${name}`)}</p>
+      <p className="mt-1 flex items-center gap-3">
+        <span className="size-3 shrink-0 rounded-full" style={{ background: SIGNAL[verdict.tone], boxShadow: `0 0 10px ${SIGNAL[verdict.tone]}` }} aria-hidden />
+        <span className="board text-[32px] leading-tight text-ink sm:text-[38px]">{verdict.title}</span>
+      </p>
+      <p className="mt-1 text-base text-muted">{verdict.sub}</p>
+
+      <div className="mt-5">
+        <div className="relative h-6">
+          {showW && (
+            <span
+              className="absolute bottom-1.5 flex flex-col items-center"
+              style={{ left: `${(wFrom / count) * 100}%`, width: `${(wLen / count) * 100}%` }}
+            >
+              <span className="board absolute bottom-2 whitespace-nowrap text-sm" style={{ color: wColor }}>
+                {istClock(w.start)} {t('to', 'से')} {istClock(w.end)}
+              </span>
+              <span className="h-1.5 w-full rounded-t-[3px] border-x-2 border-t-2" style={{ borderColor: wColor }} />
+            </span>
+          )}
+        </div>
+        <div role="radiogroup" aria-label={t(`AQI by the hour at ${name}`, `${name} पर हर घंटे का AQI`)} className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+          {hours.map((x) => {
+            const cat = x.pm === null ? 'unknown' : categorise(x.pm);
+            const on = x.i === picked;
+            const inW = showW && x.i >= wFrom && x.i < wFrom + wLen;
+            return (
+              <button
+                key={x.i}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={`${when(x)}: ${x.pm === null ? t('no reading', 'रीडिंग नहीं') : `AQI ${aqiFromPm25(x.pm)}, ${t(cat, BAND_HI[cat as Category] ?? cat)}`}`}
+                onClick={() => onAt(x.ms)}
+                className={cx('air-hour relative h-11 rounded-[4px] transition-[transform,opacity] duration-200', x.h === 0 && x.i > 0 && 'air-midnight', on && 'is-on')}
+                style={{ background: BAND_COLOR[cat], opacity: x.dark && !inW && !on ? 0.5 : 1 }}
+              />
+            );
+          })}
+        </div>
+        <div className="relative mt-1.5 h-4 text-xs text-muted">
+          {ticks.map((x) => (
+            <span key={x.i} className={cx('absolute whitespace-nowrap', x.i > 0 && '-translate-x-1/2')} style={{ left: `${(x.i / count) * 100}%` }}>
+              {x.i === 0 ? t('Now', 'अभी') : x.h === 0 ? t('Midnight', 'आधी रात') : x.h === 12 ? t('Noon', 'दोपहर') : istClock(new Date(base + x.i * HOUR).toISOString())}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-sm" aria-live="polite">
+        <span className="font-medium">{when(cur)}:</span>
+        {cur.pm === null ? (
+          <span className="text-muted">{t('no reading', 'रीडिंग नहीं')}</span>
+        ) : (
+          <span>
+            AQI <span className="board text-base tabular-nums">{aqiFromPm25(cur.pm)}</span>,{' '}
+            <span style={{ color: BAND_COLOR[categorise(cur.pm)] }}>{t(categorise(cur.pm).toLowerCase(), BAND_HI[categorise(cur.pm)])}</span>
+          </span>
+        )}
+        {isNow ? (
+          <span className="text-xs text-muted">{t('Tap an hour to see it on the map. Faded hours are after dark.', 'मैप पर देखने के लिए कोई घंटा चुनें। हल्के घंटे अँधेरे के हैं।')}</span>
+        ) : (
+          <button type="button" className="text-sm font-semibold underline underline-offset-4" onClick={() => onAt(now)}>
+            {t('Back to now', 'अभी पर लौटें')}
+          </button>
+        )}
+      </p>
+    </section>
+  );
+}
 
 function GroundCard({
   r,
