@@ -775,3 +775,34 @@ test('dusib: each night kept by date, so the record outgrows the report\'s week'
   assert.equal(next['2026-12-13'], 61);
   assert.equal(next['2026-12-18'], 70);
 });
+
+// ---------- Ask Snowbear ----------
+import { checkAnswer, pickFacts, readReply, ruleAnswer, NOTHING, type Fact } from './assistant.ts';
+
+const dayFacts: Fact[] = [
+  { topic: 'day', text: 'It is 6:40 am on Saturday, 19 December' },
+  { topic: 'trains', text: 'Your journey on 12560 from Kanpur to Delhi, changing to 12002 for Bhopal: Likely to miss 12002. Plan B: 12622 at 9:15 pm, 80% likely' },
+  { topic: 'trains', text: '12560 is running 46 min late' },
+  { topic: 'air', text: 'Shivaji Ground: Wait till 3 pm. Cleanest 3-4 pm, AQI about 160 against 310 now' },
+  { topic: 'air', text: 'Nehru Park: Keep practice indoors today. AQI 340 now' },
+  { topic: 'blankets', text: 'Yamuna Pushta shelter still needs 40 blankets' },
+];
+
+test('picks the facts a question is about', () => {
+  assert.deepEqual(pickFacts('Will I make my connection?', dayFacts).sort(), [1, 2]);
+  assert.equal(pickFacts('Can the kids play at Shivaji Ground?', dayFacts)[0], 3);
+  assert.deepEqual(pickFacts('Which shelters need blankets?', dayFacts), [5]);
+  // The whole day: one fact per topic.
+  assert.deepEqual(pickFacts("How's my day?", dayFacts), [1, 3, 5]);
+  assert.equal(ruleAnswer('What is the capital of France?', dayFacts).answer, NOTHING);
+});
+
+test('rejects a worded answer with a number its facts do not hold', () => {
+  assert.equal(checkAnswer('12560 is 46 min late, so you will likely miss 12002.', [1, 2], dayFacts), null);
+  assert.match(checkAnswer('12560 is 50 min late.', [2], dayFacts) ?? '', /50/);
+  // A number from a fact it didn't cite doesn't count.
+  assert.match(checkAnswer('Shivaji Ground clears to about AQI 160 at 3 pm.', [4], dayFacts) ?? '', /160/);
+  assert.match(checkAnswer('Fine.', [9], dayFacts) ?? '', /does not exist/);
+  assert.deepEqual(readReply('```json\n{"facts":[3],"answer":"Wait till 3 pm."}\n```'), { facts: [3], answer: 'Wait till 3 pm.' });
+  assert.equal(readReply('not json'), null);
+});

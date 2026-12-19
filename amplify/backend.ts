@@ -14,8 +14,23 @@ import { data } from './data/resource';
 import { fogCheck } from './functions/fog-check/resource';
 import { airSync } from './functions/air-sync/resource';
 import { shelterSync } from './functions/shelter-sync/resource';
+import { assistant } from './functions/assistant/resource';
 
-const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync });
+const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant });
+
+// Ask Snowbear words answers with Claude on Bedrock and reads them out with Polly.
+const assistantLambda = backend.assistant.resources.lambda;
+assistantLambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['bedrock:InvokeModel'],
+    resources: [
+      `arn:aws:bedrock:${Stack.of(assistantLambda).region}:${Stack.of(assistantLambda).account}:inference-profile/us.anthropic.claude-haiku-5-5`,
+      // The US profile can route to the model in any US region.
+      'arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5',
+    ],
+  }),
+);
+assistantLambda.addToRolePolicy(new PolicyStatement({ actions: ['polly:SynthesizeSpeech'], resources: ['*'] }));
 
 // The shelter job looks up shelters DUSIB gives no place for with Amazon Location Service.
 const shelterLambda = backend.shelterSync.resources.lambda;

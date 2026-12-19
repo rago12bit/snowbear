@@ -1,8 +1,8 @@
 import { useRiders } from '../fog/riders';
 import { OfflineNote, save, saved, useLive, type LiveStatus } from '../../lib/live';
-import { useOfficialShelters } from '../relief/data';
+import { KIND_LABEL, useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, HandHeart, Layers, Loader2, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
 import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
 import { categorise } from '../../../shared/air';
 import { fogLevel, correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
@@ -23,6 +23,9 @@ import { useVisibility } from '../../lib/visibility';
 import type { PageProps, TabId } from '../../lib/nav';
 import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
+import { useSpeech } from '../../lib/speech';
+import { AskSnowbear } from './Ask';
+import type { Fact } from '../../../shared/assistant';
 
 type Trip = Model<'Trip'>;
 type Ground = Model<'Ground'>;
@@ -174,6 +177,53 @@ export function TodayPage({ goTo }: PageProps) {
       .map((n) => n.shelterId),
   );
   const waiting = relief.bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
+
+  // What Ask Snowbear may answer from: the page's own verdicts, in plain sentences.
+  const facts: Fact[] = [];
+  {
+    const now = new Date(start);
+    facts.push({ topic: 'day', text: `It is ${istClock(now.toISOString())} on ${now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}` });
+    for (const { trip, live } of journeys) {
+      const v = tripVerdict(trip, live);
+      const what = trip.second
+        ? `Your journey on ${trip.first.trainNo} from ${trip.first.from} to ${trip.first.to}, changing to ${trip.second.trainNo} for ${trip.second.to}`
+        : `Your train ${trip.first.trainNo} from ${trip.first.from} to ${trip.first.to}`;
+      facts.push({ topic: 'trains', text: `${what}: ${v.title}. ${v.sub}` });
+      if (trip.first.delayMin) facts.push({ topic: 'trains', text: `${trip.first.trainNo} is running ${trip.first.delayMin} min late` });
+    }
+    const foggiest = stations
+      .map((p) => ({ name: p.name, vis: visAt(p.name, 0) }))
+      .filter((x): x is { name: string; vis: number } => x.vis !== undefined)
+      .sort((a, b) => a.vis - b.vis)[0];
+    if (foggiest) {
+      const level = fogLevel(foggiest.vis);
+      facts.push({
+        topic: 'trains',
+        text: level === 'none' ? 'No fog along your route right now' : `Fog now: ${level} at ${foggiest.name}, ${Math.round(foggiest.vis)} m visibility`,
+      });
+    }
+    for (const r of ranked) {
+      const v = airVerdict(r.assessment, r.forecast);
+      facts.push({ topic: 'air', text: `${r.g.name}: ${v.title}. ${v.sub}` });
+    }
+    const names = new Map<string, string>([...(officialShelters?.shelters ?? []), ...relief.shelters].map((x) => [x.id, x.name]));
+    const short = new Map<string, string[]>();
+    for (const n of relief.needs) {
+      const left = remainingNeed({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 }, plainBundles);
+      if (left > 0) short.set(n.shelterId, [...(short.get(n.shelterId) ?? []), `${left} ${KIND_LABEL[n.kind as ItemKind].toLowerCase()}`]);
+    }
+    for (const [id, list] of short) facts.push({ topic: 'blankets', text: `${names.get(id) ?? 'A night shelter'} still needs ${list.join(', ')}` });
+    if (relief.needs.length && !short.size) facts.push({ topic: 'blankets', text: 'Every night shelter that asked for warm clothes is covered' });
+    const atPoint = new Map<string, number>();
+    for (const b of relief.bundles) if (b.status === 'AVAILABLE') atPoint.set(b.pointId, (atPoint.get(b.pointId) ?? 0) + b.quantity);
+    for (const [id, n] of atPoint) facts.push({ topic: 'blankets', text: `${n} items are waiting for pickup at ${relief.points.find((x) => x.id === id)?.name ?? 'a collection point'}` });
+  }
+  const suggestions = [
+    journeys.length ? (journeys.some((j) => j.trip.second) ? 'Will I make my connection?' : 'Is my train late?') : null,
+    ranked.length ? 'When can the kids play outside?' : null,
+    relief.needs.length ? 'Which shelters need clothes?' : null,
+    "How's my day?",
+  ].filter((x): x is string => !!x);
 
 
   const { pins, lines } = useMemo(() => {
@@ -505,6 +555,8 @@ export function TodayPage({ goTo }: PageProps) {
         />
       </div>
 
+      {status !== 'loading' && <AskSnowbear facts={facts} suggestions={suggestions} />}
+
       <section className="mt-7">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 className="text-lg font-semibold">{t('Alerts', 'सूचनाएँ')}</h2>
@@ -570,7 +622,7 @@ function Row({ Icon, tab, goTo, tone, title, sub }: { Icon: LucideIcon; tab: Tab
   );
 }
 
-/** Reads the day out loud, in English or Hindi, with the browser's own voice. */
+/** Reads the day out loud, in English or Hindi, in Amazon Polly's voice. */
 function Listen({
   trip,
   air,
@@ -583,8 +635,7 @@ function Listen({
   waiting: number;
 }) {
   const { lang: ui, t } = useLang();
-  const [speaking, setSpeaking] = useState<string | null>(null);
-  if (!('speechSynthesis' in window)) return null;
+  const { speak, playing, loading } = useSpeech();
 
   const english = () => {
     const parts: string[] = [];
@@ -626,29 +677,21 @@ function Listen({
     return parts.join(' ') || 'आज कोई ज़रूरी काम नहीं है।';
   };
 
-  const lang = ui === 'hi' ? 'hi-IN' : 'en-IN';
-  const say = () => {
-    speechSynthesis.cancel();
-    if (speaking === lang) return setSpeaking(null);
-    const u = new SpeechSynthesisUtterance(lang === 'hi-IN' ? hindi() : english());
-    u.lang = lang;
-    u.rate = 0.95;
-    u.onend = () => setSpeaking(null);
-    setSpeaking(lang);
-    speechSynthesis.speak(u);
-  };
+  const lang = ui === 'hi' ? 'hi' : 'en';
+  const say = () => void speak('day', lang === 'hi' ? hindi() : english(), lang);
+  const speaking = playing === 'day' || loading === 'day';
 
   return (
     <button
       onClick={say}
       className={cx(
         'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm',
-        speaking === lang ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
+        speaking ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
       )}
-      aria-label={speaking === lang ? t('Stop reading the day out', 'पढ़ना रोकें') : t('Listen to the day read out', 'आज का हाल सुनें')}
+      aria-label={speaking ? t('Stop reading the day out', 'पढ़ना रोकें') : t('Listen to the day read out', 'आज का हाल सुनें')}
     >
-      {speaking === lang ? <VolumeX size={15} /> : <Volume2 size={15} />}
-      {speaking === lang ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
+      {loading === 'day' ? <Loader2 size={15} className="animate-spin" /> : speaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      {speaking ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
     </button>
   );
 }
