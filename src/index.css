@@ -647,3 +647,37 @@ body {
     transition: none !important;
   }
 }
+
+/* ---------- Home: Snowbear's speech bubble ---------- */
+.speech {
+  position: relative;
+}
+/* The bubble's tail, pointing back at the bear: up on a phone, left beside it. */
+.speech::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 2.6rem;
+  width: 18px;
+  height: 18px;
+  background: inherit;
+  border-left: 1px solid #fff;
+  border-bottom: 1px solid #fff;
+  transform: rotate(135deg);
+  border-bottom-left-radius: 4px;
+}
+@media (min-width: 40rem) {
+  .speech::before {
+    top: 2.6rem;
+    left: -9px;
+    transform: rotate(45deg);
+  }
+}
+.guide-bear.talking .bear-arm {
+  animation: bear-wave 0.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-bear.talking .bear-arm {
+    animation: none;
+  }
+}
