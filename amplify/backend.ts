@@ -17,8 +17,9 @@ import { shelterSync } from './functions/shelter-sync/resource';
 import { assistant } from './functions/assistant/resource';
 import { roads } from './functions/roads/resource';
 import { claimSweep } from './functions/claim-sweep/resource';
+import { ops as opsFn } from './functions/ops/resource';
 
-const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads, claimSweep });
+const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads, claimSweep, ops: opsFn });
 
 // Road times on the Blanket Run come from Amazon Location's routes.
 backend.roads.resources.lambda.addToRolePolicy(
@@ -64,6 +65,21 @@ const chronos = new DockerImageFunction(Stack.of(airLambda), 'AirChronos', {
 });
 chronos.grantInvoke(airLambda);
 backend.airSync.addEnvironment('CHRONOS_FUNCTION', chronos.functionName);
+
+// The "Behind Snowbear" panel reads each function's runs from CloudWatch.
+backend.ops.addEnvironment(
+  'FUNCTIONS',
+  Stack.of(airLambda).toJsonString({
+    'fog-check': backend.fogCheck.resources.lambda.functionName,
+    'air-sync': airLambda.functionName,
+    'shelter-sync': backend.shelterSync.resources.lambda.functionName,
+    'claim-sweep': backend.claimSweep.resources.lambda.functionName,
+    chronos: chronos.functionName,
+    assistant: assistantLambda.functionName,
+    roads: backend.roads.resources.lambda.functionName,
+  }),
+);
+backend.ops.resources.lambda.addToRolePolicy(new PolicyStatement({ actions: ['cloudwatch:GetMetricData'], resources: ['*'] }));
 
 // ---------- Alarms on the background jobs ----------
 //
