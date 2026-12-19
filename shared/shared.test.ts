@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assessConnection, decideAlert, predictArrival, shouldAlert, transferDoubt, type ConnectionAssessment } from './fog.ts';
 import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds } from './air.ts';
 import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
-import { bestWindows, biasFactor, buildAirForecast, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
+import { STATION_WEIGHT, stationContext, bestWindows, biasFactor, blendStation, buildAirForecast, correctedSeries, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 import { crowdDelay, withCrowd } from './crowd.ts';
 import { decideAirAlert } from './airAlert.ts';
@@ -405,6 +405,42 @@ test('forecast: a refresh estimates now, learns the bias and forecasts with rang
   const again = refreshGround([], series, forecast!.bias, new Date(now.getTime() + 3_600_000));
   assert.equal(again.assessment.method, 'model');
   assert.ok(again.assessment.pm25! > 120);
+});
+
+test('forecast: the nearest monitor\'s own forecast is blended in, 70/30, and the chart follows it', () => {
+  const series = Array.from({ length: 48 }, (_, i) => ({ at: t(i * 60 - 60), value: 100 }));
+  const readings = [station('A', 100, 2, 15, { model: 100, lat: 28.6, lon: 77.2 })];
+  // The monitor expects 200 for the next day, its latest hour an hour ago.
+  const sf = { station: 'A', from: t(-60), q50: Array(24).fill(200) };
+  const plain = refreshGround(readings, series, null, now);
+  const mixed = refreshGround(readings, series, null, now, sf);
+  assert.equal(mixed.forecast!.station!.weight, STATION_WEIGHT);
+  const at = (f: typeof plain.forecast, h: number) => f!.next24.find((x) => x.at === t(h * 60))!.value;
+  const expect = Math.exp(0.7 * Math.log(200) + 0.3 * Math.log(at(plain.forecast, 5)));
+  assert.ok(Math.abs(at(mixed.forecast, 5) - expect) <= 1, `${at(mixed.forecast, 5)} vs ${expect}`);
+  // The reading now is the stations', not the monitor's forecast.
+  assert.equal(mixed.assessment.pm25, plain.assessment.pm25);
+  // Hours past the monitor's horizon and before its latest hour are untouched.
+  const b = blendStation(series, mixed.forecast!.bias!, { ...sf, q50: [200] }, now);
+  assert.equal(b[0].value, 100);
+  assert.equal(b[2].value, 100);
+  // The chart: the card's reading now, the stored forecast from two hours on.
+  const chart = correctedSeries(mixed.assessment, mixed.forecast, series, now.getTime());
+  assert.ok(Math.abs(valueAtSmooth(chart, now.getTime())! - mixed.assessment.pm25!) < 1);
+  assert.ok(Math.abs(valueAtSmooth(chart, now.getTime() + 5 * 3_600_000)! - at(mixed.forecast, 5)) < 1);
+});
+
+test('forecast: a monitor\'s last three days, one value an hour, for the forecaster', () => {
+  // OpenAQ hours start at :30 UTC (IST hours); the latest ran 04:30 to 05:30.
+  const history = Array.from({ length: 72 }, (_, i) => ({ at: t(-30 - i * 60 - 60), pm25: 100 + i }));
+  const ctx = stationContext(history.filter((_, i) => i !== 10), now)!;
+  assert.equal(ctx.from, t(-60));
+  assert.equal(ctx.values.length, 72);
+  assert.equal(ctx.values[71], 100);
+  assert.equal(ctx.values[71 - 10], null);
+  // Gone quiet, or too gappy: no forecast.
+  assert.equal(stationContext(history, new Date(now.getTime() + 6 * 3_600_000)), null);
+  assert.equal(stationContext(history.filter((_, i) => i % 2), now), null);
 });
 
 test('air: NowCast from 15-minute measurements, anchored at the latest one', () => {

@@ -6,7 +6,7 @@ import { assessConnection, decideAlert, type AlertMemory, type Leg } from '../..
 import { crowdDelay, withCrowd } from '../../shared/crowd';
 import { decideAirAlert, type AirAlertMemory } from '../../shared/airAlert';
 import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
-import { refreshGround, type BiasState, type FogPoint } from '../../shared/forecast';
+import { refreshGround, type BiasState, type FogPoint, type StationForecast } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
@@ -168,7 +168,16 @@ function refreshAir() {
       return { at: new Date(when).toISOString(), value: Math.round(sampleAir(g.lat, g.lon, when)) };
     });
     const prevBias = (g.forecast ? (JSON.parse(g.forecast) as { bias?: BiasState }).bias : null) ?? null;
-    const { assessment, forecast } = refreshGround(readings, series, prevBias);
+    // The nearest fresh monitor's next day. Chronos-Bolt runs in the cloud; on
+    // the sample day the scripted smog, read through that monitor's quirk,
+    // stands in for it.
+    const near = readings.filter((r) => r.stationId !== 's6').sort((a, b) => a.distanceKm - b.distanceKm)[0];
+    const s = near && STATIONS.find((x) => x.id === near.stationId)!;
+    const from = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    const ahead: StationForecast | null = s
+      ? { station: s.name, from: new Date(from).toISOString(), q50: Array.from({ length: 24 }, (_, i) => Math.round(sampleAir(s.lat, s.lon, from + (i + 1) * 3_600_000) * s.k)) }
+      : null;
+    const { assessment, forecast } = refreshGround(readings, series, prevBias, new Date(), ahead);
     // The same alert rule as the real air job.
     const decision = decideAirAlert(g.alertMemory ? (JSON.parse(g.alertMemory) as AirAlertMemory) : null, g.name, assessment, forecast);
     patch('Ground', {
