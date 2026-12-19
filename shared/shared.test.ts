@@ -760,3 +760,18 @@ test('onboard: where the rider is on the line gives the delay', () => {
   const night = timeStops([['X', 26, 80, null, '23:30', 1], ['Y', 26, 80.5, '00:30', '00:35', 2]], '2026-12-19T18:00:00.000Z');
   assert.equal(night[1].arr - night[0].dep, 60 * 60_000);
 });
+
+test('dusib: each night kept by date, so the record outgrows the report\'s week', async () => {
+  const { reportDates, mergeNights } = await import('./dusib.ts');
+  const head = '<td rowspan="2">Capacity</td>' + ['12/12/2026', '13/12/2026', '14/12/2026', '15/12/2026', '16/12/2026', '17/12/2026', '18/12/2026'].map((d) => `<td colspan="2">${d}</td>`).join('');
+  const dates = reportDates(head);
+  assert.deepEqual(dates, ['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+  const first = mergeNights(null, dates, [60, 62, null, 65, 66, 67, 68]);
+  assert.equal(Object.keys(first).length, 6);
+  // A day on: one new night, a blank never wipes a kept one, a late correction lands.
+  const next = mergeNights(first, [...dates.slice(1), '2026-12-19'], [61, null, 65, 66, 67, 70, 71]);
+  assert.deepEqual(Object.keys(next), ['2026-12-12', '2026-12-13', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']);
+  assert.equal(next['2026-12-12'], 60);
+  assert.equal(next['2026-12-13'], 61);
+  assert.equal(next['2026-12-18'], 70);
+});

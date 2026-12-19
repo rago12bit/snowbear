@@ -81,6 +81,19 @@ const schema = a
       })
       .authorization((allow) => [allow.authenticated().to(['read'])]),
 
+    // Every night each shelter has been seen, by date: DUSIB's report shows a
+    // week, the shelter job keeps the rest. One record per shelter.
+    ShelterHistory: a
+      .model({
+        code: a.string().required(),
+        /** { "YYYY-MM-DD": guests } */
+        nights: a.json().required(),
+        first: a.string(),
+        last: a.string(),
+      })
+      .identifier(['code'])
+      .authorization((allow) => [allow.authenticated().to(['read'])]),
+
     // ---------- Devices that asked for push notifications ----------
     PushSub: a
       .model({

@@ -1,8 +1,8 @@
 import { GeocodeCommand, GeoPlacesClient } from '@aws-sdk/client-geo-places';
-import { DUSIB_REPORT, mergeReport, parseDetail, parseReport, placeByName, toLookUp, type ShelterReport } from '../../../shared/dusib';
+import { DUSIB_REPORT, mergeNights, mergeReport, parseDetail, parseReport, placeByName, reportDates, toLookUp, type ShelterReport } from '../../../shared/dusib';
 import { DELHI, type SearchHit } from '../../../shared/place';
 import bundled from '../../../public/shelters.json';
-import { dataClient, must } from '../data-client';
+import { dataClient, listAll, must, type DataClient } from '../data-client';
 
 const AGENT = 'Mozilla/5.0 (night shelter map; daily occupancy refresh)';
 const get = async (url: string) => {
@@ -33,10 +33,11 @@ const search = (text: string) => {
  * nights, capacity and contacts for every shelter, and places for new ones.
  * The app reads the result; the copy bundled with the app is the fallback.
  */
-export const handler = async (): Promise<{ shelters: number; reportUpdated: string | null; lookedUp: number; placedByName: number; searches: number }> => {
+export const handler = async (): Promise<{ shelters: number; reportUpdated: string | null; lookedUp: number; placedByName: number; searches: number; nightsKept: number }> => {
   const client = await dataClient();
   const { data: stored } = await client.models.ShelterReport.get({ id: 'latest' });
-  const { rows, updated } = parseReport(await get(DUSIB_REPORT));
+  const page = await get(DUSIB_REPORT);
+  const { rows, updated } = parseReport(page);
   if (rows.length < 50) throw new Error(`report looks wrong: only ${rows.length} rows`);
 
   let base: ShelterReport;
@@ -70,5 +71,41 @@ export const handler = async (): Promise<{ shelters: number; reportUpdated: stri
   const record = { id: 'latest', report: JSON.stringify(next), reportUpdated: next.reportUpdated, built: next.built };
   if (stored) await must(client.models.ShelterReport.update(record), 'update shelter report');
   else await must(client.models.ShelterReport.create(record), 'create shelter report');
-  return { shelters: next.shelters.length, reportUpdated: next.reportUpdated, lookedUp: details.size, placedByName: placed, searches };
+  const nightsKept = await keepNights(client, rows, reportDates(page));
+  return { shelters: next.shelters.length, reportUpdated: next.reportUpdated, lookedUp: details.size, placedByName: placed, searches, nightsKept };
+};
+
+/** Fold the report's week into each shelter's longer record; write only what changed. */
+async function keepNights(client: DataClient, rows: ReturnType<typeof parseReport>['rows'], dates: string[]): Promise<number> {
+  if (dates.length !== 7) {
+    console.error(`report dates look wrong: ${dates.join(', ')}`);
+    return 0;
+  }
+  const kept = new Map(
+    (
+      await listAll(
+        (nextToken) =>
+          client.models.ShelterHistory.list({ nextToken, limit: 1000 }) as unknown as Promise<{ data: { code: string; nights: unknown }[]; nextToken?: string | null; errors?: unknown }>,
+      )
+    ).map((h) => [
+      h.code,
+      (typeof h.nights === 'string' ? JSON.parse(h.nights) : h.nights) as Record<string, number>,
+    ]),
+  );
+  let written = 0;
+  for (const r of rows) {
+    const before = kept.get(r.code);
+    const nights = mergeNights(before, dates, r.nights);
+    const keys = Object.keys(nights);
+    // Stored maps come back in any order; compare them sorted.
+    if (!keys.length || (before && JSON.stringify(nights) === JSON.stringify(mergeNights(before, [], [])))) continue;
+    const record = { code: r.code, nights: JSON.stringify(nights), first: keys[0], last: keys[keys.length - 1] };
+    try {
+      await must(before ? client.models.ShelterHistory.update(record) : client.models.ShelterHistory.create(record), `keep nights for ${r.code}`);
+      written++;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  return written;
 };

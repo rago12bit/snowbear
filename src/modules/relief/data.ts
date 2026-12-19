@@ -161,7 +161,35 @@ export const plural = (n: number, kind: string) => `${n} ${kind === 'socks' ? (n
 
 /** Beds that were empty last night, a fair guess at tonight. */
 /** Chance of a bed tonight from the last nights and tonight's low. */
-export const bedsTonight = (s: OfficialShelter, low?: number) => bedOdds(s.capacity, s.nights, s.lastNight, low);
+export const bedsTonight = (s: OfficialShelter, low?: number, nights?: (number | null)[]) => bedOdds(s.capacity, nights ?? s.nights, s.lastNight, low);
+
+/**
+ * Every night the shelter job has kept for a shelter, by date, when it's
+ * more than DUSIB's own week. Not on the sample day.
+ */
+export function useShelterNights(code?: string | null) {
+  const [nights, setNights] = useState<{ date: string; guests: number }[] | null>(null);
+  useEffect(() => {
+    setNights(null);
+    if (!code || localMode) return;
+    let alive = true;
+    client.models.ShelterHistory.get({ code })
+      .then(({ data }) => {
+        if (!alive || !data?.nights) return;
+        const kept = (typeof data.nights === 'string' ? JSON.parse(data.nights) : data.nights) as Record<string, number>;
+        setNights(
+          Object.entries(kept)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([date, guests]) => ({ date, guests })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  return nights;
+}
 
 const TYPE_LABEL: Record<string, string> = {
   'RCC BUILDING': 'Building',
