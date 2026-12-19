@@ -36,6 +36,10 @@ export function windowLabel(start: string, end: string, t: T = en) {
 }
 
 /** What a cricket captain wants to know: go now, wait, or skip. */
+/** Clean enough to play now. With a range, "good" means likely clean, not just a clean-looking middle. */
+export const playableNow = (a: GroundAssessment) =>
+  a.pm25 !== null && (a.chanceClean != null ? a.chanceClean >= 0.6 : a.category === 'Good' || a.category === 'Satisfactory');
+
 export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en): { tone: Tone; title: string; sub: string } {
   const w = f?.windows[0];
   if (a.pm25 === null) {
@@ -49,9 +53,7 @@ export function airVerdict(a: GroundAssessment, f: AirForecast | null, t: T = en
   // Say AQI, as the cards, map and windows do.
   const now = aqiFromPm25(a.pm25);
   const pct = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%' : `${Math.round(c * 100)}%`);
-  // With a range, "good" means likely clean, not just a clean-looking middle.
-  const good = a.chanceClean != null ? a.chanceClean >= 0.6 : a.category === 'Good' || a.category === 'Satisfactory';
-  if (good)
+  if (playableNow(a))
     return {
       tone: 'safe',
       title: t('Play now', 'अभी खेलें'),

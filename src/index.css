@@ -687,3 +687,102 @@ body {
     animation: none;
   }
 }
+
+/* ---------- Today: the departures board ---------- */
+/* A station board at night: deep ink, warm lamp-white type, coloured status lamps. */
+.departures {
+  --d-bg: #0c1b34;
+  --d-row: #112443;
+  --d-text: #f3eedc;
+  --d-dim: #93a6c2;
+  background: var(--d-bg);
+  color: var(--d-text);
+  box-shadow: 0 18px 40px -24px rgb(12 27 52 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.departures-dim {
+  color: var(--d-dim);
+}
+.departures-head {
+  color: var(--d-dim);
+  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+}
+.departures-rows {
+  perspective: 600px;
+}
+.departures-row + .departures-row,
+.departures-mapline + .departures-row {
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+}
+.departures-row > button:hover,
+.departures-row.is-open {
+  background: var(--d-row);
+}
+.departures-row > button:focus-visible {
+  outline: 2px solid #8cc4ff;
+  outline-offset: -2px;
+}
+.departures-row.is-past {
+  opacity: 0.42;
+}
+.departures-status {
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.departures-lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+.tone-missed {
+  color: #ff8a7a;
+}
+.tone-tight {
+  color: #ffc35c;
+}
+.tone-safe {
+  color: #6fdaa2;
+}
+.tone-neutral {
+  color: #b5c3d8;
+}
+.departures-go {
+  background: var(--d-text);
+  color: var(--d-bg);
+}
+.departures-go:hover {
+  background: #fff;
+}
+.departures-mapline {
+  color: #8cc4ff;
+}
+.departures-mapline span {
+  background: #8cc4ff;
+  opacity: 0.6;
+}
+/* The board flips its lines in when it opens, like a split-flap board. */
+.flap {
+  transform-origin: 50% 0;
+  animation: flap-in 460ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+}
+@keyframes flap-in {
+  0% {
+    transform: rotateX(-88deg);
+    opacity: 0;
+  }
+  60% {
+    transform: rotateX(12deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flap {
+    animation: none;
+  }
+}

@@ -2,16 +2,16 @@ import { useRiders } from '../fog/riders';
 import { OfflineNote, save, saved, useLive, type LiveStatus } from '../../lib/live';
 import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, HandHeart, Layers, Loader2, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
-import { assessConnection, type ConnectionAssessment } from '../../../shared/fog';
+import { HandHeart, Layers, TrainFront, Wind, X } from 'lucide-react';
+import { assessConnection } from '../../../shared/fog';
 import { categorise } from '../../../shared/air';
 import { fogLevel, correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
 import { finalStop, toInput, tripFog } from '../fog/tripInput';
 import { FOG_COLOR, tripVerdict } from '../fog/FogPage';
-import { BAND_COLOR, airVerdict, bandTone, istClock } from '../air/bands';
-import { client, localMode, parseJson, type Model } from '../../lib/amplify';
+import { BAND_COLOR, airVerdict, bandTone, istClock, playableNow } from '../air/bands';
+import { client, currentUserId, parseJson, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { useRailPaths } from '../../lib/rail';
 import { Headline, MapSheet } from '../../lib/layout';
@@ -20,14 +20,13 @@ import { airField, useAirSpan, useWind, windFrom } from '../../lib/airflow';
 import { trainAt, tripRoute } from '../fog/tripRoute';
 import { HOURS, TimeSlider, slotLabel, type TrackMark } from '../../lib/TimeSlider';
 import { useVisibility } from '../../lib/visibility';
-import type { PageProps, TabId } from '../../lib/nav';
-import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
+import type { PageProps } from '../../lib/nav';
+import { Chip, SIGNAL, Signal, type Tone } from '../../lib/ui';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
-import { useSpeech } from '../../lib/speech';
-import { AskSnowbear } from './Ask';
-import { askSuggestions, dayFacts } from './facts';
 import { BehindSnowbear } from './Behind';
-import type { Fact } from '../../../shared/assistant';
+import { DepartureBoard } from './Board';
+import { KIND_LABEL } from '../relief/data';
+import { boardRows, boardSummary, type BoardRow, type BoardTrip } from '../../../shared/board';
 
 type Trip = Model<'Trip'>;
 type Ground = Model<'Ground'>;
@@ -100,7 +99,7 @@ export function useWinter() {
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, relief, status, retry, savedAt, shared, crowd } = useWinter();
+  const { alerts, trips, grounds, relief, status, retry, savedAt, shared } = useWinter();
   const { lang, t } = useLang();
   const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
@@ -147,7 +146,6 @@ export function TodayPage({ goTo }: PageProps) {
   );
   const bestAir = ranked[0];
   const air = bestAir ? airVerdict(bestAir.assessment, bestAir.forecast, t) : null;
-  const airEn = bestAir ? airVerdict(bestAir.assessment, bestAir.forecast) : null;
   const spots = ranked.map(({ g }) => ({ id: g.id, lat: g.lat, lon: g.lon }));
   const rawSpan = useAirSpan(spots, show('air'));
   // Scale each ground's model series to its station reading now, as the backend does for the forecast.
@@ -180,13 +178,77 @@ export function TodayPage({ goTo }: PageProps) {
   );
   const waiting = relief.bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
 
-  // What Ask Snowbear may answer from: the page's own verdicts, in plain sentences.
-  const foggiest = stations
-    .map((p) => ({ name: p.name, vis: visAt(p.name, 0) }))
-    .filter((x): x is { name: string; vis: number } => x.vis !== undefined)
-    .sort((a, b) => a.vis - b.vis)[0];
-  const facts: Fact[] = dayFacts({ now: new Date(start), journeys, crowd, foggiest, ranked, relief, shelterNames: officialShelters?.shelters ?? [] });
-  const suggestions = askSuggestions(journeys, ranked, relief);
+  // The board: everything with a time on it, in the order it comes.
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => {
+    currentUserId().then(setMe, () => setMe(null));
+  }, []);
+  const boardNow = Math.floor(Date.now() / 60_000) * 60_000;
+  const dayClock = (ms: number) => {
+    const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(boardNow).setHours(0, 0, 0, 0)) / 86_400_000);
+    return istClock(new Date(ms).toISOString()) + (days === 1 ? ' tomorrow' : '');
+  };
+  const MIN = 60_000;
+  const boardTrips: BoardTrip[] = journeys.map(({ trip, live }) => ({
+    id: trip.id,
+    first: {
+      trainNo: trip.first.trainNo,
+      from: trip.first.from,
+      to: trip.first.to,
+      dep: Date.parse(trip.first.scheduledDep),
+      arr: Date.parse(trip.first.scheduledArr) + (trip.first.delayMin ?? 0) * MIN,
+      delayMin: trip.first.delayMin ?? 0,
+    },
+    second: trip.second
+      ? {
+          trainNo: trip.second.trainNo,
+          from: trip.first.to,
+          to: trip.second.to,
+          dep: Date.parse(trip.second.scheduledDep) + (trip.second.delayMin ?? 0) * MIN,
+          arr: Date.parse(trip.second.scheduledArr) + (trip.second.delayMin ?? 0) * MIN,
+        }
+      : undefined,
+    level: live.level,
+    makeChance: live.makeChance,
+    lateMin: live.lateMin,
+    planB: live.nextOption
+      ? { trainNo: live.nextOption.trainNo, dep: Date.parse(live.nextOption.scheduledDep) + (live.nextOption.delayMin ?? 0) * MIN, makeChance: live.nextOption.makeChance }
+      : undefined,
+  }));
+  const kindLabel = (kind: ItemKind, n: number) => (kind === 'other' ? (n === 1 ? 'item' : 'items') : n === 1 ? KIND_LABEL[kind].toLowerCase().replace(/s$/, '') : KIND_LABEL[kind].toLowerCase());
+  const rows: BoardRow[] = boardRows({
+    now: boardNow,
+    clock: dayClock,
+    trips: boardTrips,
+    fog: stations.map((p) => ({ station: p.name, hours: (visibility[p.name] ?? []).map((h) => ({ at: Date.parse(h.at), vis: h.value })) })),
+    grounds: ranked.map((r) => {
+      const w = r.forecast?.windows[0];
+      const pm = r.assessment.pm25;
+      return {
+        id: r.g.id,
+        name: r.g.name,
+        pm25Now: pm,
+        verdict: airVerdict(r.assessment, r.forecast),
+        playNow: playableNow(r.assessment),
+        window: w && pm !== null && w.pm25 < pm * 0.8 ? { start: Date.parse(w.start), end: Date.parse(w.end), pm25: w.pm25, chanceClean: w.chanceClean } : undefined,
+      };
+    }),
+    pickups: relief.bundles
+      .filter((b) => b.status === 'CLAIMED' && !!me && b.claimedBy === me && b.claimedAt)
+      .map((b) => ({
+        id: b.id,
+        what: `${b.quantity} ${kindLabel(b.kind as ItemKind, b.quantity)}`,
+        where: relief.points.find((p) => p.id === b.pointId)?.name ?? 'A collection point',
+        claimedAt: b.claimedAt!,
+      })),
+    shelters: relief.needs.length ? { short: shortShelters.size, waiting } : null,
+  });
+  const summary = boardSummary(rows, dayClock, boardNow);
+  const pick = (r: BoardRow) => {
+    setPlaying(false);
+    setFocus(r.tab === 'fog' ? 'trains' : r.tab === 'air' ? 'air' : 'blankets');
+    setHour(Math.max(0, Math.min(HOURS, (r.at - start) / 3_600_000)));
+  };
 
 
   const { pins, lines } = useMemo(() => {
@@ -468,57 +530,15 @@ export function TodayPage({ goTo }: PageProps) {
         </div>
       }
     >
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="board text-3xl">{t('Today', 'आज')}</h1>
-        <Listen
-          trip={topTrip}
-          air={airEn && bestAir ? { ...airEn, ground: bestAir.g.name } : null}
-          short={shortShelters.size}
-          waiting={waiting}
-        />
-      </div>
+      <h1 className="board text-3xl">{t('Today', 'आज')}</h1>
+      {summary && <p className="mt-2 max-w-[52ch] text-base leading-relaxed text-muted">{summary}</p>}
 
       {status === 'offline' && (
         <div className="mt-4">
           <OfflineNote what="journeys, grounds and alerts" onRetry={retry} savedAt={savedAt} />
         </div>
       )}
-      <div className="mt-4 divide-y divide-line rounded-2xl border border-line bg-card">
-        <Row
-          Icon={TrainFront}
-          tab="fog"
-          goTo={goTo}
-          tone={topTrip?.live.level ?? 'neutral'}
-          title={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).title : status !== 'ready' ? notYet : t('No journeys yet', 'अभी कोई यात्रा नहीं')}
-          sub={topTrip ? tripVerdict(topTrip.trip, topTrip.live, t).sub : status === 'ready' ? t('Add the two trains you are taking', 'अपनी दोनों ट्रेनें जोड़ें') : ''}
-        />
-        <Row
-          Icon={Wind}
-          tab="air"
-          goTo={goTo}
-          tone={air?.tone ?? 'neutral'}
-          title={air?.title ?? (status !== 'ready' ? notYet : t('No grounds yet', 'अभी कोई ग्राउंड नहीं'))}
-          sub={air && bestAir ? `${bestAir.g.name}. ${air.sub}` : status === 'ready' ? t('Add the places you play', 'जहाँ खेलते हैं वो जगह जोड़ें') : ''}
-        />
-        <Row
-          Icon={HandHeart}
-          tab="relief"
-          goTo={goTo}
-          tone={relief.needs.length === 0 ? 'neutral' : shortShelters.size ? 'tight' : 'safe'}
-          title={
-            status !== 'ready' && relief.needs.length === 0
-              ? notYet
-              : relief.needs.length === 0
-              ? t('No requests yet', 'अभी कोई माँग नहीं')
-              : shortShelters.size
-                ? t(`${shortShelters.size} shelter${shortShelters.size > 1 ? 's' : ''} still short`, `${shortShelters.size} रैन बसेरों में अभी कमी`)
-                : t('Every shelter covered', 'हर रैन बसेरे का इंतज़ाम')
-          }
-          sub={status !== 'ready' && !waiting ? '' : waiting ? t(`${waiting} items waiting at collection points`, `संग्रह केंद्रों पर ${waiting} चीज़ें रखी हैं`) : t('Nothing waiting at collection points yet', 'संग्रह केंद्रों पर अभी कुछ नहीं')}
-        />
-      </div>
-
-      {status !== 'loading' && <AskSnowbear facts={facts} suggestions={suggestions} />}
+      <DepartureBoard rows={rows} start={start} mapAt={atMs(hour)} loading={status === 'loading'} goTo={goTo} onPick={pick} />
 
       <section className="mt-7">
         <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -569,94 +589,4 @@ function raisedAt(t: (en: string, hi: string) => string, iso: string) {
   const day = days === 0 ? '' : days === 1 ? t('Yesterday ', 'कल ') : `${at.toLocaleDateString('en-IN', { weekday: 'short' })} `;
   const min = Math.round((Date.now() - at.getTime()) / 60_000);
   return day + clock + (min < 60 ? `, ${agoT(t, iso)}` : '');
-}
-
-function Row({ Icon, tab, goTo, tone, title, sub }: { Icon: LucideIcon; tab: TabId; goTo: PageProps['goTo']; tone: Tone; title: string; sub: string }) {
-  return (
-    <button onClick={() => goTo(tab)} className="flex w-full items-center gap-3.5 p-4 text-left hover:bg-paper/60">
-      <Icon size={20} className="shrink-0 text-muted" />
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2">
-          <Signal tone={tone} size={8} />
-          <span className="board truncate text-xl">{title}</span>
-        </p>
-        <p className="mt-1 truncate text-sm text-muted">{sub}</p>
-      </div>
-      <ChevronRight size={18} className="shrink-0 text-muted" />
-    </button>
-  );
-}
-
-/** Reads the day out loud, in English or Hindi, in Amazon Polly's voice. */
-function Listen({
-  trip,
-  air,
-  short,
-  waiting,
-}: {
-  trip?: { trip: Trip; live: ConnectionAssessment };
-  air: { tone: Tone; title: string; sub: string; ground: string } | null;
-  short: number;
-  waiting: number;
-}) {
-  const { lang: ui, t } = useLang();
-  const { speak, playing, loading } = useSpeech();
-
-  const english = () => {
-    const parts: string[] = [];
-    if (trip) {
-      const v = tripVerdict(trip.trip, trip.live);
-      parts.push(`${v.title}. ${v.sub}.`);
-    }
-    if (air) parts.push(`Air: ${air.title} at ${air.ground}. ${air.sub}.`);
-    if (short) parts.push(`${short} shelter${short > 1 ? 's are' : ' is'} still short of warm clothes, and ${waiting} items are waiting for pickup.`);
-    return parts.join(' ') || 'Nothing needs you today.';
-  };
-
-  const hindi = () => {
-    const parts: string[] = [];
-    if (trip) {
-      const { trip: x, live } = trip;
-      if (!x.second) {
-        const v = tripVerdict(x, live, (_en, hi) => hi);
-        parts.push(`${x.first.trainNo}: ${v.title}। ${v.sub}।`);
-      } else if (live.level === 'missed') {
-        parts.push(`${x.first.trainNo} ट्रेन ${x.first.delayMin ?? 0} मिनट लेट है, ${x.second.trainNo} छूट सकती है।`);
-        if (live.nextOption) parts.push(`दूसरा विकल्प ${live.nextOption.trainNo} है, ${istClock(live.nextOption.scheduledDep)} पर।`);
-      } else if (live.level === 'tight') {
-        parts.push(`${x.first.to} पर ट्रेन बदलने का समय कम है।`);
-      } else {
-        parts.push(`${x.second.trainNo} पकड़ने के लिए काफ़ी समय है।`);
-      }
-    }
-    if (air) {
-      parts.push(
-        air.tone === 'safe'
-          ? `${air.ground} पर अभी खेल सकते हैं।`
-          : air.title.startsWith('Wait')
-            ? `${air.ground} पर खेलने का सबसे अच्छा समय ${air.title.replace('Wait till ', '')} के बाद है।`
-            : 'आज बाहर प्रैक्टिस न करें, हवा बहुत ख़राब है।',
-      );
-    }
-    if (short) parts.push(`${short} रैन बसेरों में अभी भी गरम कपड़े कम हैं, और ${waiting} चीज़ें पिकअप का इंतज़ार कर रही हैं।`);
-    return parts.join(' ') || 'आज कोई ज़रूरी काम नहीं है।';
-  };
-
-  const lang = ui === 'hi' ? 'hi' : 'en';
-  const say = () => void speak('day', lang === 'hi' ? hindi() : english(), lang);
-  const speaking = playing === 'day' || loading === 'day';
-
-  return (
-    <button
-      onClick={say}
-      className={cx(
-        'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm',
-        speaking ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
-      )}
-      aria-label={speaking ? t('Stop reading the day out', 'पढ़ना रोकें') : t('Listen to the day read out', 'आज का हाल सुनें')}
-    >
-      {loading === 'day' ? <Loader2 size={15} className="animate-spin" /> : speaking ? <VolumeX size={15} /> : <Volume2 size={15} />}
-      {speaking ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
-    </button>
-  );
 }

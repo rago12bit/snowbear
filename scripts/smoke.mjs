@@ -92,10 +92,15 @@ const checks = [
       expect(document.querySelector('main h1')?.innerText === 'Fog Watch', 'See my train did not open Trains');
       return 'ok';`);
   }],
-  ['Today: summary, alerts and a link through to Trains', () => run(`
+  ['Today: the day board in time order, and a line through to Trains', () => run(`
     await tab('Today');
     expect(/Alerts/.test(text()), 'no alerts section');
-    await press(/Likely to miss|You'll make it|Tight change/);
+    expect(/Likely to miss 15004/.test(text()), 'no summary line');
+    const lines = $$('main .departures-row > button');
+    expect(lines.length >= 4, 'board has ' + lines.length + ' lines');
+    await press(/LIKELY MISSED/);
+    expect(/Map at/.test(text()), 'the map did not move to that moment');
+    await press(/^Open Fog Watch$/);
     expect(document.querySelector('main h1')?.innerText === 'Fog Watch', 'did not open Trains');
     return 'ok';`)],
   ['Trains: a delay preset updates the estimate', () => run(`
