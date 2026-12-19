@@ -483,6 +483,7 @@ export function TodayPage({ goTo }: PageProps) {
                 }
               : null
           }
+          fog={show('trains') && stations.length ? { spots: stations, series: visibility, getTime: () => timeRef.current } : null}
           padBottom={pad + (hasTime ? 110 : 20)}
           padTop={focus === 'air' ? 175 : 140}
           zoom={6}
@@ -520,6 +521,11 @@ export function TodayPage({ goTo }: PageProps) {
               </Chip>
             ))}
           </div>
+          {focus === 'trains' && stations.length > 0 && (
+            <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
+              {t('Grey haze: the fog forecast at each station', 'धूसर धुंध: हर स्टेशन पर कोहरे का पूर्वानुमान')}
+            </p>
+          )}
           {focus === 'air' && (
             <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
               {wind

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
+import { FogLayer, type FogLayerProps } from './FogLayer';
 
 export interface Pin {
   id: string;
@@ -472,6 +473,7 @@ export function MapView({
   zoom = 11,
   movers = [],
   wind,
+  fog,
   focus,
   legend,
 }: {
@@ -483,6 +485,8 @@ export function MapView({
   lines?: Line[];
   movers?: Mover[];
   wind?: WindLayerProps | null;
+  /** Haze around stations, as thick as the fog forecast at the moment shown. */
+  fog?: FogLayerProps | null;
   picked?: { lat: number; lon: number } | null;
   onPick?: (p: { lat: number; lon: number }) => void;
   height?: number;
@@ -507,6 +511,7 @@ export function MapView({
       {fit && !focus && <FitTo points={all} padBottom={padBottom} padTop={padTop} />}
       {focus && <FlyTo to={focus} padBottom={padBottom} />}
       {onPick && <ClickCatcher onPick={onPick} />}
+      {fog && <FogLayer {...fog} />}
       {wind && <WindLayer {...wind} />}
       {/* Bubbles sit under lines and dots, so a shelter asking for help is never hidden. */}
       <Pane name="bubbles" style={{ zIndex: 390 }}>
