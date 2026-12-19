@@ -58,6 +58,26 @@ const titleCase = (s: string) => {
 const TYPES = ['RCC BUILDING', 'PORTA CABIN', 'SPECIAL DRIVE', 'TEMPORARY BUILDING', 'TENT', 'Summer Shelters'];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The report's seven dates, oldest first, as YYYY-MM-DD (its column heads read DD/MM/YYYY). */
+export function reportDates(report: string): string[] {
+  const head = report.slice(report.indexOf('Capacity</td>'));
+  return [...head.slice(0, 2000).matchAll(/<td colspan="2">\s*(\d{2})\/(\d{2})\/(\d{4})\s*<\/td>/g)].slice(0, 7).map(([, d, m, y]) => `${y}-${m}-${d}`);
+}
+
+/**
+ * A shelter's nights by date, with the report's seven folded in. DUSIB shows
+ * only the last week, so keeping each night as it's seen builds a longer
+ * record; a night already kept is updated only by a real count.
+ */
+export function mergeNights(kept: Record<string, number> | null | undefined, dates: string[], nights: (number | null)[]): Record<string, number> {
+  const out = { ...(kept ?? {}) };
+  dates.forEach((date, i) => {
+    const n = nights[i];
+    if (n !== null && n !== undefined && n >= 0) out[date] = n;
+  });
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+}
+
 /** Every winter shelter in the report, with its last 7 nights. */
 export function parseReport(report: string): { rows: ReportRow[]; updated: string | null } {
   const marks = TYPES.flatMap((t) => [...report.matchAll(new RegExp(`>\\s*${escapeRe(t)}\\s*<`, 'g'))].map((m) => [m.index!, t] as const)).sort((a, b) => a[0] - b[0]);

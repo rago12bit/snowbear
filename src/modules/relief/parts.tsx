@@ -3,7 +3,7 @@ import { BedDouble, Building2, ChevronLeft, MapPinned, MessageCircle, Minus, Nav
 import type { ItemKind } from '../../../shared/relief';
 import { SIGNAL, clock, cx } from '../../lib/ui';
 import { coldLevel } from '../../../shared/relief';
-import { KINDS, KIND_LABEL, WHO_LABEL, bedsTonight, directionsTo, plural, tel, typeLabel, whoFor, type AnyShelter } from './data';
+import { KINDS, KIND_LABEL, WHO_LABEL, bedsTonight, directionsTo, plural, tel, typeLabel, useShelterNights, whoFor, type AnyShelter } from './data';
 import { coldTone, type Cold, type Road } from './extras';
 
 /** "Step 2 of 3", with the steps as dots. */
@@ -237,7 +237,11 @@ export function ShelterDetail({
   updated?: string | null;
 }) {
   const o = shelter.official;
-  const odds = o ? bedsTonight(o, cold?.low) : null;
+  // The longer record the shelter job keeps, when it has more than DUSIB's week: the last two weeks of it.
+  const kept = useShelterNights(o?.code);
+  const longer = kept && kept.length > (o?.nights?.filter((n) => n != null).length ?? 0) ? kept.slice(-14) : null;
+  const series = longer ? longer.map((n) => n.guests) : o?.nights;
+  const odds = o ? bedsTonight(o, cold?.low, series) : null;
   const who = o ? whoFor(o.purpose, o.name) : null;
   const TypeIcon = o?.type === 'TENT' ? Tent : Building2;
 
@@ -283,16 +287,16 @@ export function ShelterDetail({
               <span className="text-muted">Occupancy not reported</span>
             )}
           </div>
-          {o.nights && o.nights.some((n) => n != null) && (
-            <div className="mt-2.5 flex h-10 items-end gap-1" role="img" aria-label="Guests on each of the last 7 nights">
-              {o.nights.map((n, i) => (
+          {series && series.some((n) => n != null) && (
+            <div className="mt-2.5 flex h-10 items-end gap-1" role="img" aria-label={`Guests on each of the last ${series.length} nights`}>
+              {series.map((n, i) => (
                 <div key={i} className="flex flex-1 flex-col items-center justify-end" title={n == null ? 'Not reported' : `${n} of ${o.capacity}`}>
                   <div
                     className="w-full rounded-t-[3px]"
                     style={{
                       height: `${n == null ? 4 : Math.max(6, Math.min(100, (n / Math.max(1, o.capacity)) * 100))}%`,
                       background: n == null ? 'var(--color-line)' : n / o.capacity > 0.9 ? SIGNAL.missed : n / o.capacity > 0.6 ? SIGNAL.tight : SIGNAL.safe,
-                      opacity: i === o.nights!.length - 1 ? 1 : 0.65,
+                      opacity: i === series.length - 1 ? 1 : 0.65,
                     }}
                   />
                 </div>
@@ -303,6 +307,12 @@ export function ShelterDetail({
             <p className="mt-1.5 text-xs text-muted">
               {odds.nights > 1 ? `Last ${odds.nights} nights: ${odds.low} to ${odds.high} guests` : `${o.lastNight} guests last night`}. Tonight about {odds.expected}
               {cold && cold.low <= 10 ? ', a few more than usual for the cold' : ''}, so about {odds.free} free.
+            </p>
+          )}
+          {kept && longer && (
+            <p className="mt-1 text-xs text-muted">
+              DUSIB's report shows a week; Snowbear has kept {kept.length} nights here since{' '}
+              {new Date(`${kept[0].date}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.
             </p>
           )}
         </div>
