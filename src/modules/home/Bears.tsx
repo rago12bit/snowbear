@@ -52,7 +52,7 @@ export function SittingBear({ wave = false }: { wave?: boolean }) {
       <path d="M28 122 C 14 100 20 66 60 62 C 100 66 106 100 92 122 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
       <ellipse cx="60" cy="98" rx="19" ry="21" fill={SHADE} />
       {wave ? (
-        <path d="M82 80 C 92 70 98 58 100 48 C 101 43 108 43 108 49 C 107 62 99 78 88 90 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+        <path className="bear-arm" d="M82 80 C 92 70 98 58 100 48 C 101 43 108 43 108 49 C 107 62 99 78 88 90 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
       ) : (
         <ellipse cx="71" cy="106" rx="8" ry="14" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
       )}
@@ -74,19 +74,21 @@ export function SittingBear({ wave = false }: { wave?: boolean }) {
   );
 }
 
-/** Curled up asleep, head on paws, facing left. About 190 x 80 units. */
-export function SleepingBear() {
+/** Curled up asleep, head on paws, facing left; `awake` lifts its head and opens its eye. About 190 x 80 units. */
+export function SleepingBear({ awake = false }: { awake?: boolean }) {
   return (
     <g strokeLinejoin="round">
       <path d="M30 76 C 26 44 64 24 112 26 C 158 28 188 48 186 76 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
       <path d="M150 76 C 152 62 166 54 180 58 C 184 64 186 70 186 76 Z" fill={SHADE} stroke={EDGE} strokeWidth="1.4" />
       <path d="M70 70 C 100 64 140 64 168 70" stroke={SHADE} strokeWidth="6" fill="none" strokeLinecap="round" />
       <ellipse cx="38" cy="74" rx="24" ry="6.5" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
-      <circle cx="48" cy="40" r="6.5" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
-      <path d="M8 62 C 6 50 20 40 40 42 C 58 44 66 54 62 66 C 58 72 40 72 22 70 C 14 69 9 66 8 62 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
-      <ellipse cx="13" cy="61" rx="8" ry="6" fill={SHADE} />
-      <ellipse cx="8.5" cy="59" rx="3.2" ry="2.5" fill={INK} />
-      <path d="M28 54 q4 3.5 8 0" stroke={INK} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <g className="bear-head">
+        <circle cx="48" cy="40" r="6.5" fill={FUR} stroke={EDGE} strokeWidth="1.5" />
+        <path d="M8 62 C 6 50 20 40 40 42 C 58 44 66 54 62 66 C 58 72 40 72 22 70 C 14 69 9 66 8 62 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+        <ellipse cx="13" cy="61" rx="8" ry="6" fill={SHADE} />
+        <ellipse cx="8.5" cy="59" rx="3.2" ry="2.5" fill={INK} />
+        {awake ? <circle cx="32" cy="53" r="2.4" fill={INK} /> : <path d="M28 54 q4 3.5 8 0" stroke={INK} strokeWidth="1.6" fill="none" strokeLinecap="round" />}
+      </g>
     </g>
   );
 }

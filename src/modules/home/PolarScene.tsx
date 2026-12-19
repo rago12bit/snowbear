@@ -1,4 +1,19 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { cx } from '../../lib/ui';
 import { Igloo, SittingBear, SleepingBear, WalkingBear } from './Bears';
+
+/** A bear that reacts when a pointer comes over it or it's tapped, for `ms`. */
+function usePoke(ms: number) {
+  const [on, setOn] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const poke = useCallback(() => {
+    setOn(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setOn(false), ms);
+  }, [ms]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return [on, { onPointerEnter: poke, onClick: poke }] as const;
+}
 
 /**
  * The home screen's ground: icebergs on the horizon, snow drifts, an igloo and
@@ -6,6 +21,11 @@ import { Igloo, SittingBear, SleepingBear, WalkingBear } from './Bears';
  * stay in view on a phone.
  */
 export function PolarScene({ className }: { className?: string }) {
+  const [floe, pokeFloe] = usePoke(1600);
+  const [mother, pokeMother] = usePoke(1500);
+  const [cub, pokeCub] = usePoke(1000);
+  const [friend, pokeFriend] = usePoke(1900);
+  const [sleeper, pokeSleeper] = usePoke(2600);
   return (
     <svg className={className} viewBox="0 0 1440 360" preserveAspectRatio="xMidYMax slice" aria-hidden>
       <defs>
@@ -34,10 +54,12 @@ export function PolarScene({ className }: { className?: string }) {
       {/* a strip of open water */}
       <rect x="0" y="180" width="1440" height="26" fill="url(#ps-sea)" />
       <path d="M90 192 h40 M300 198 h60 M520 190 h30 M860 196 h50 M1060 191 h40 M1300 198 h50" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="2" strokeLinecap="round" />
-      {/* a far bear on a floe */}
-      <path d="M232 196 L 246 186 L 330 186 L 344 196 Z" fill="#ffffff" stroke="#b6d1ea" strokeWidth="1.2" />
-      <g transform="translate(300 186) scale(-0.32 0.32) translate(-100 -110)">
-        <WalkingBear />
+      {/* a far bear on a floe; it bobs when you reach it */}
+      <g className={cx('bear-poke bear-bob', floe && 'on')} {...pokeFloe}>
+        <path d="M232 196 L 246 186 L 330 186 L 344 196 Z" fill="#ffffff" stroke="#b6d1ea" strokeWidth="1.2" />
+        <g transform="translate(300 186) scale(-0.32 0.32) translate(-100 -110)">
+          <WalkingBear />
+        </g>
       </g>
 
       {/* rolling snow drifts: a far bank, a cool shadow, then the near bank */}
@@ -62,24 +84,39 @@ export function PolarScene({ className }: { className?: string }) {
       <g transform="translate(1220 210)">
         <Igloo />
       </g>
-      <g transform="translate(1020 222)">
-        <SleepingBear />
-      </g>
-      <g className="bear-z" fill="#5d8fc7" fontFamily="var(--font-sans)" fontWeight="700">
-        <text x="1022" y="214" fontSize="18">z</text>
-        <text x="1008" y="196" fontSize="14">z</text>
-        <text x="998" y="182" fontSize="11">z</text>
+      {/* asleep until you come near: it lifts its head and looks, then dozes off again */}
+      <g className={cx('bear-poke bear-sleep', sleeper && 'awake')} {...pokeSleeper}>
+        <g transform="translate(1020 222)">
+          <SleepingBear awake={sleeper} />
+        </g>
+        <g className="bear-z" fill="#5d8fc7" fontFamily="var(--font-sans)" fontWeight="700">
+          <text x="1022" y="214" fontSize="18">z</text>
+          <text x="1008" y="196" fontSize="14">z</text>
+          <text x="998" y="182" fontSize="11">z</text>
+        </g>
       </g>
 
       {/* mother walking, cub behind, a friend sitting up and waving */}
       <g transform="translate(422 262) scale(0.6)">
-        <WalkingBear />
+        <g className={cx('bear-poke bear-hop', cub && 'on')} {...pokeCub}>
+          <WalkingBear />
+        </g>
       </g>
+      {/* the mother rears up and huffs a cloud of cold breath */}
       <g transform="translate(540 196) scale(1.22)">
-        <WalkingBear />
+        <g className={cx('bear-poke bear-rear', mother && 'on')} {...pokeMother}>
+          <WalkingBear />
+          <g className="bear-puff" fill="#ffffff" stroke="#c9ddf0" strokeWidth="1.2">
+            <circle cx="210" cy="58" r="5" />
+            <circle cx="222" cy="51" r="7" />
+            <circle cx="237" cy="45" r="9" />
+          </g>
+        </g>
       </g>
       <g transform="translate(818 196)">
-        <SittingBear wave />
+        <g className={cx('bear-poke bear-friend', friend && 'on')} {...pokeFriend}>
+          <SittingBear wave />
+        </g>
       </g>
     </svg>
   );
