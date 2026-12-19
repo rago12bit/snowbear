@@ -83,7 +83,8 @@ export function Chip({
   return (
     <button
       type="button"
-      aria-pressed={active}
+      // A chip in a radio group says so with aria-checked instead.
+      aria-pressed={props.role === 'radio' ? undefined : active}
       {...props}
       className={cx(
         'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors',

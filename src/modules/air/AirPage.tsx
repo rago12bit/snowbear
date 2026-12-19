@@ -405,7 +405,7 @@ function GroundCard({
         <div className="min-w-0 flex-1 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-lg font-semibold">{ground.name}</h3>
+              <h2 className="text-lg font-semibold">{ground.name}</h2>
               {isNow ? (
                 <p className="mt-0.5 text-xs text-muted">{sourceLine(a, f, t)}</p>
               ) : (
