@@ -1070,3 +1070,16 @@ html[data-nav='back']::view-transition-new(page) {
   background: rgb(47 138 95 / 0.12);
   color: #1f6b48;
 }
+
+/* A ring's label, centred on the ring's top edge. */
+.ring-label span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  border-radius: 999px;
+  background: #fff;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(15 33 64 / 0.18);
+}

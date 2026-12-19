@@ -11,9 +11,9 @@ type Key = 'trains' | 'air' | 'blankets';
 type Row = { key: Key; Icon: LucideIcon; name: [string, string]; who: [string, string] };
 
 const ROWS: Row[] = [
-  { key: 'trains', Icon: TrainFront, name: ['Fog Watch', 'कोहरा निगरानी'], who: ['Two trains home, one change', 'घर तक दो ट्रेनें, एक बदलाव'] },
-  { key: 'air', Icon: Wind, name: ['Clear Air', 'साफ़ हवा'], who: ['A captain picking practice time', 'प्रैक्टिस का समय चुनता कप्तान'] },
   { key: 'blankets', Icon: HandHeart, name: ['Blanket Run', 'कंबल अभियान'], who: ['Volunteers and night shelters', 'स्वयंसेवक और रैन बसेरे'] },
+  { key: 'air', Icon: Wind, name: ['Clear Air', 'साफ़ हवा'], who: ['A captain picking practice time', 'प्रैक्टिस का समय चुनता कप्तान'] },
+  { key: 'trains', Icon: TrainFront, name: ['Fog Watch', 'कोहरा निगरानी'], who: ['Two trains home, one change', 'घर तक दो ट्रेनें, एक बदलाव'] },
 ];
 
 /** The sample day's verdicts, worked out in the browser once the page is up. */

@@ -5,7 +5,7 @@ import { haversineKm } from '../../../shared/air';
 import { CLAIM_HOLD_H, checkPickup, heldUntil, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
-import { MapView, type Line, type Pin } from '../../lib/MapView';
+import { MapView, type Line, type Pin, type Ring } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
 import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, cx } from '../../lib/ui';
 import { useRoads, useTonightLows, type Cold, type Road } from './extras';
@@ -212,6 +212,19 @@ export function ReliefPage(_: PageProps) {
     };
   });
 
+  // A warm glow under each shelter asking for clothes, wider the more it still needs.
+  const field = bedMode
+    ? null
+    : {
+        halos: [...asking].flatMap((id) => {
+          const s = shelterById.get(id);
+          const left = asksAt(id).reduce((n, a) => n + a.left, 0);
+          return s ? [{ lat: s.lat, lon: s.lon, km: Math.min(2.4, 0.7 + Math.sqrt(left) * 0.2), color: '#f0703c', strength: 0.5 }] : [];
+        }),
+      };
+  // Finding a bed: the reach the list calls near.
+  const rings: Ring[] = bedMode ? [{ id: 'near', lat: here.lat, lon: here.lon, km: NEAR_KM, color: '#1b4fa3', label: `${NEAR_KM} km from ${here.real ? 'you' : 'Connaught Place'}` }] : [];
+
   const focus: [number, number] | null = chosenPlace ? [chosenPlace.lat, chosenPlace.lon] : null;
   const placing = mode === 'point';
 
@@ -265,7 +278,7 @@ export function ReliefPage(_: PageProps) {
 
   return (
     <MapSheet
-      map={(pad) => <MapView fill fit={!placing && !focus} focus={focus} pins={pins} lines={lines} picked={picked} onPick={placing ? setPicked : undefined} padBottom={pad} />}
+      map={(pad) => <MapView fill fit={!placing && !focus} focus={focus} pins={pins} lines={lines} picked={picked} onPick={placing ? setPicked : undefined} padBottom={pad} field={field} rings={rings} />}
       overlay={<Headline tone={mode === 'home' && asking.size ? 'stop' : undefined}>{headline}</Headline>}
     >
       <ErrorNote message={error} />

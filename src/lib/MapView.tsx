@@ -1,9 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
+import { Circle, CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
 import { FogLayer, type FogLayerProps } from './FogLayer';
+import { FieldLayer, type FieldLayerProps } from './FieldLayer';
 import { AwsBaseMap, MAP_KEY } from './AwsBaseMap';
 import { SmoothZoom } from './SmoothZoom';
 import { cx } from './ui';
@@ -27,6 +28,40 @@ export interface Pin {
   group?: boolean;
   /** Lower is better: a bubble takes the colour of its best member. */
   rank?: number;
+}
+
+export interface Ring {
+  id: string;
+  lat: number;
+  lon: number;
+  km: number;
+  color: string;
+  /** Written on the ring's top edge. */
+  label?: string;
+}
+
+/** A dashed circle with its label sitting on the top of the line. */
+function RingMark({ ring }: { ring: Ring }) {
+  const icon = useMemo(
+    () =>
+      divIcon({
+        className: 'ring-label',
+        html: `<span style="color:${ring.color}">${ring.label ?? ''}</span>`,
+        iconSize: [0, 0],
+      }),
+    [ring.color, ring.label],
+  );
+  return (
+    <>
+      <Circle
+        center={[ring.lat, ring.lon]}
+        radius={ring.km * 1000}
+        interactive={false}
+        pathOptions={{ color: ring.color, weight: 2, dashArray: '6 6', fillColor: ring.color, fillOpacity: 0.04, opacity: 0.85 }}
+      />
+      {ring.label && <Marker position={[ring.lat + ring.km / 111, ring.lon]} icon={icon} interactive={false} keyboard={false} />}
+    </>
+  );
 }
 
 export interface Line {
@@ -493,7 +528,13 @@ export function MapView({
   tiles = 'street',
   wheel,
   dark = false,
+  field,
+  rings = [],
 }: {
+  /** A colour wash or glows under the pins. */
+  field?: FieldLayerProps | null;
+  /** Dashed circles a set distance around a place, labelled at the top. */
+  rings?: Ring[];
   /** Night colours, where the map's own map supports them. */
   dark?: boolean;
   /** Street detail, or a quiet grey backdrop. */
@@ -566,7 +607,11 @@ export function MapView({
       {fit && !focus && <FitTo points={all} padBottom={padBottom} padTop={padTop} />}
       {focus && <FlyTo to={focus} padBottom={padBottom} />}
       {onPick && <ClickCatcher onPick={onPick} />}
+      {field && <FieldLayer {...field} />}
       {fog && <FogLayer {...fog} />}
+      {rings.map((r) => (
+        <RingMark key={r.id} ring={r} />
+      ))}
       {wind && <WindLayer {...wind} />}
       {/* Bubbles sit under lines and dots, so a shelter asking for help is never hidden. */}
       <Pane name="bubbles" style={{ zIndex: 390 }}>

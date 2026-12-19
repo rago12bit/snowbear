@@ -49,7 +49,7 @@ const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.sli
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export const INTRO =
-  "I'm Snowbear. I watch your trains for fog delays, find the cleanest hours to play outside, and get warm clothes to night shelters that ask. Where shall we start?";
+  "I'm Snowbear. I get warm clothes to night shelters that ask, find the cleanest hours to play outside, and watch your trains for fog delays. Where shall we start?";
 
 export function brief(i: BriefInput, greeting = ''): Brief {
   const label: Record<Exclude<BriefTab, 'today'>, string> = {
@@ -58,24 +58,6 @@ export function brief(i: BriefInput, greeting = ''): Brief {
     relief: i.blankets.short > 0 ? 'Carry blankets' : 'Help a shelter',
   };
   const lines: BriefLine[] = [];
-  if (i.train)
-    lines.push({
-      tab: 'fog',
-      tone: i.train.level,
-      text: `${sentence(i.train.title)} ${sentence(upper(i.train.sub))}`,
-      title: i.train.title,
-      sub: upper(i.train.sub),
-      action: label.fog,
-    });
-  if (i.air)
-    lines.push({
-      tab: 'air',
-      tone: i.air.tone,
-      text: `${i.air.ground}: ${sentence(lower(i.air.title))} ${sentence(upper(i.air.sub))}`,
-      title: `${upper(i.air.title)} at ${i.air.ground}`,
-      sub: upper(i.air.sub),
-      action: label.air,
-    });
   if (i.blankets.short > 0) {
     const waiting = i.blankets.waiting > 0 ? `, and ${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : '';
     lines.push({
@@ -96,13 +78,31 @@ export function brief(i: BriefInput, greeting = ''): Brief {
       action: label.relief,
     });
   }
-  // Most pressing first; a stable sort keeps trains, air, blankets otherwise.
+  if (i.air)
+    lines.push({
+      tab: 'air',
+      tone: i.air.tone,
+      text: `${i.air.ground}: ${sentence(lower(i.air.title))} ${sentence(upper(i.air.sub))}`,
+      title: `${upper(i.air.title)} at ${i.air.ground}`,
+      sub: upper(i.air.sub),
+      action: label.air,
+    });
+  if (i.train)
+    lines.push({
+      tab: 'fog',
+      tone: i.train.level,
+      text: `${sentence(i.train.title)} ${sentence(upper(i.train.sub))}`,
+      title: i.train.title,
+      sub: upper(i.train.sub),
+      action: label.fog,
+    });
+  // Most pressing first; a stable sort keeps blankets, air, trains otherwise.
   lines.sort((a, b) => RANK[a.tone] - RANK[b.tone]);
 
   const shown = lines.map((l) => l.tab);
   const actions: BriefAction[] = [
     ...lines.map((l) => ({ tab: l.tab, label: label[l.tab], tone: l.tone })),
-    ...(['fog', 'air', 'relief'] as const).filter((t) => !shown.includes(t)).map((t) => ({ tab: t, label: label[t], tone: 'neutral' as const })),
+    ...(['relief', 'air', 'fog'] as const).filter((t) => !shown.includes(t)).map((t) => ({ tab: t, label: label[t], tone: 'neutral' as const })),
   ];
   if (lines.length) actions.push({ tab: 'today', label: "Today's map", tone: i.unread ? 'tight' : 'neutral', ...(i.unread ? { count: i.unread } : {}) });
 

@@ -459,9 +459,9 @@ export function TodayPage({ goTo }: PageProps) {
   const hasTime = (show('trains') && stations.length > 0) || (show('air') && ranked.length > 0);
   const chips = [
     ['all', t('All', 'सब'), Layers],
-    ['trains', t('Trains', 'ट्रेन'), TrainFront],
-    ['air', t('Air', 'हवा'), Wind],
     ['blankets', t('Blankets', 'कंबल'), HandHeart],
+    ['air', t('Air', 'हवा'), Wind],
+    ['trains', t('Trains', 'ट्रेन'), TrainFront],
   ] as const;
 
   // Like a flight screen: a short, quiet map of the day's routes, with the board rising over it.

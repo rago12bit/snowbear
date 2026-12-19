@@ -120,6 +120,20 @@ export function AirPage(_: PageProps) {
       : []),
   ];
 
+  // The air between the grounds: their AQI blended across the map, fading out away from any reading.
+  const field = {
+    points: [
+      ...ranked.flatMap((r) => {
+        const pm = pmAt(r);
+        return pm === null ? [] : [{ lat: r.ground.lat, lon: r.ground.lon, value: pm }];
+      }),
+      ...(probe && probePm !== undefined ? [{ lat: probe.lat, lon: probe.lon, value: probePm }] : []),
+    ],
+    color: (pm: number) => BAND_COLOR[categorise(pm)],
+    reachKm: 3.5,
+    opacity: 0.34,
+  };
+
   const tapMap = async (p: { lat: number; lon: number }) => {
     setProbe({ ...p, series: null });
     const series = await airSeriesAt(p.lat, p.lon).catch(() => []);
@@ -139,7 +153,7 @@ export function AirPage(_: PageProps) {
   return (
     <MapSheet
       map={(pad) => (
-        <MapView fill fit={!adding && !probe} pins={pins} movers={badges} picked={picked} onPick={adding ? setPicked : tapMap} padBottom={pad + 56} zoom={11} legend={<AqiKey />} />
+        <MapView fill fit={!adding && !probe} pins={pins} movers={badges} picked={picked} onPick={adding ? setPicked : tapMap} padBottom={pad + 56} zoom={11} legend={<AqiKey />} field={field} />
       )}
       overlay={
         <Headline tone={v && !adding && !probe ? (v.tone === 'safe' ? 'go' : v.tone === 'missed' ? 'stop' : 'sodium') : undefined}>

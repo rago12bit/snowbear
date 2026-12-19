@@ -918,20 +918,20 @@ test("the bear's briefing puts the most pressing thing first", () => {
     },
     'Good afternoon',
   );
-  assert.deepEqual(b.lines.map((l) => l.tab), ['fog', 'air', 'relief']);
+  assert.deepEqual(b.lines.map((l) => l.tab), ['fog', 'relief', 'air']);
   assert.equal(b.lines[0].text, 'Likely to miss 15004. Plan B: 12553 at 7:49 PM, 62% likely.');
-  assert.equal(b.lines[1].text, 'Lodhi Garden lawn: wait till 3 PM. AQI about 107 then.');
-  assert.equal(b.lines[2].text, '3 night shelters still need warm clothes, and 43 items are waiting for pickup.');
+  assert.equal(b.lines[1].text, '3 night shelters still need warm clothes, and 43 items are waiting for pickup.');
+  assert.equal(b.lines[2].text, 'Lodhi Garden lawn: wait till 3 PM. AQI about 107 then.');
   // On screen each line is a headline, its detail, and where it goes.
   assert.deepEqual(
     b.lines.map((l) => [l.title, l.sub, l.action]),
     [
       ['Likely to miss 15004', 'Plan B: 12553 at 7:49 PM, 62% likely', 'See my train'],
-      ['Wait till 3 PM at Lodhi Garden lawn', 'AQI about 107 then', 'Plan play time'],
       ['3 night shelters still need warm clothes', '43 items are waiting for pickup', 'Carry blankets'],
+      ['Wait till 3 PM at Lodhi Garden lawn', 'AQI about 107 then', 'Plan play time'],
     ],
   );
-  assert.deepEqual(b.actions.map((a) => a.label), ['See my train', 'Plan play time', 'Carry blankets', "Today's map"]);
+  assert.deepEqual(b.actions.map((a) => a.label), ['See my train', 'Carry blankets', 'Plan play time', "Today's map"]);
   assert.equal(b.actions[3].count, 5);
   assert.ok(b.spoken.startsWith('Good afternoon. Likely to miss 15004.'));
 
@@ -946,5 +946,5 @@ test("the bear's briefing puts the most pressing thing first", () => {
   const fresh = brief({ train: null, air: null, blankets: { asked: 0, short: 0, waiting: 0 }, unread: 0 });
   assert.equal(fresh.lines.length, 0);
   assert.equal(fresh.spoken, INTRO);
-  assert.deepEqual(fresh.actions.map((a) => a.label), ['Add a journey', 'Add a ground', 'Help a shelter']);
+  assert.deepEqual(fresh.actions.map((a) => a.label), ['Help a shelter', 'Add a ground', 'Add a journey']);
 });
