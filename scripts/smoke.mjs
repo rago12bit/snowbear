@@ -103,17 +103,22 @@ const checks = [
     await press(/^Open Fog Watch$/);
     expect(document.querySelector('main h1')?.innerText === 'Fog Watch', 'did not open Trains');
     return 'ok';`)],
-  ['Trains: a delay preset updates the estimate', () => run(`
-    const before = text();
-    await press(/^\\+30$/);
-    await sleep(800);
-    expect(/Reported 30 min late/.test(text()) || before !== text(), 'nothing changed');
+  ['Trains: stepping the delay re-runs the forecast at once', () => run(`
+    const card = $$('main article')[0];
+    const before = card.innerText;
+    const plus = card.querySelector('button[aria-label="5 minutes later"]');
+    expect(plus, 'no stepper');
+    plus.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    plus.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await sleep(500);
+    expect(/Report 45 min late/.test(card.innerText), 'step did not move to 45');
+    expect(card.innerText !== before, 'nothing re-ran');
     return 'ok';`)],
-  ['Trains: timeline marker moves with the delay', () => run(`
-    const dot = document.querySelector('button[role=slider]');
-    const a = dot.getAttribute('aria-valuenow');
-    await press(/^\\+60$/); await sleep(600);
-    expect(dot.getAttribute('aria-valuenow') !== a, 'marker did not move');
+  ['Trains: Report saves the stepped delay', () => run(`
+    const card = $$('main article')[0];
+    await press(/^Report 45 min late$/); await sleep(900);
+    expect(/Reported 45 min late/.test(text()), 'report not saved');
+    expect(!/Report 45 min late/.test(card.innerText), 'report button still showing');
     return 'ok';`)],
   ['Trains: other riders\' newer report is shown and used', () => run(`
     const card = $$('main article').find((a) => /Back to campus/.test(a.innerText));

@@ -1056,3 +1056,17 @@ html[data-nav='back']::view-transition-new(page) {
     transition: none;
   }
 }
+
+/* Fog Watch's delay stepper: the outcome line, in the verdict's colours. */
+.outcome-missed {
+  background: rgb(217 58 43 / 0.1);
+  color: #b3261e;
+}
+.outcome-tight {
+  background: rgb(217 164 0 / 0.14);
+  color: #8a5a00;
+}
+.outcome-safe {
+  background: rgb(47 138 95 / 0.12);
+  color: #1f6b48;
+}

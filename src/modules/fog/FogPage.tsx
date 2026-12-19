@@ -1,12 +1,13 @@
-import { useScrub } from '../../lib/scrub';
 import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, BellOff, Check, CheckCircle2, ChevronDown, ExternalLink, LocateFixed, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, CheckCircle2, ChevronDown, ExternalLink, LocateFixed, MessageCircle, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
 import { delayFromPosition, positionAt, timeStops, OFF_LINE_KM } from '../../../shared/onboard';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
-import { fogLevel, type FogPoint } from '../../../shared/forecast';
+import { fogLevel, valueAtSmooth, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
+import { trackColor, trackSamples, trackStretches, type TrackSample } from '../../../shared/fogTrack';
+import { useVisibility } from '../../lib/visibility';
 
 // The journey form and its pickers load when someone adds a journey.
 const NewTripForm = lazy(() => import('./NewTripForm').then((m) => ({ default: m.NewTripForm })));
@@ -19,7 +20,7 @@ import { Headline, MapSheet, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
 import type { PageProps } from '../../lib/nav';
-import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, clock, cx, toLocalInput } from '../../lib/ui';
+import { Button, Empty, ErrorNote, SIGNAL, clock, cx } from '../../lib/ui';
 import { FOG_HI, agoT, useT, type T } from '../../lib/i18n';
 
 type Trip = Model<'Trip'>;
@@ -60,29 +61,43 @@ export function FogPage(_: PageProps) {
   const geocoded = usePlaces(active.flatMap(({ trip }) => [trip.first.from, trip.first.to, finalStop(trip)]));
   const places = { ...geocoded, ...rail.places };
 
+  // Fog along the track: points every ~70 km, each at the moment the train gets there.
+  const routes = active.map(({ trip, live }) => ({ trip, live, route: tripRoute(trip, live, places, rail.paths[trip.id]) }));
+  const samples = routes.flatMap(({ trip, route }) =>
+    route ? trackSamples(route.legs, [[trip.first.from, trip.first.to], [trip.first.to, trip.second?.to ?? '']], route.timed).map((x) => ({ ...x, tripId: trip.id })) : [],
+  );
+  const trackVis = useVisibility([...new Map(samples.map((x) => [x.name, { name: x.name, lat: x.lat, lon: x.lon }])).values()]);
+  const visAt = (x: TrackSample) => {
+    const series = trackVis[x.name];
+    return x.at !== undefined && series ? valueAtSmooth(series, x.at) : undefined;
+  };
+
   const { pins, lines } = useMemo(() => {
     const pins: Pin[] = [];
     const lines: Line[] = [];
-    for (const { trip, live } of active) {
+    for (const { trip, live, route } of routes) {
       const [a, b] = [trip.first.from, trip.first.to].map((n) => places[n]);
       const c = trip.second ? places[trip.second.to] : null;
       const fog = tripFog(trip);
       const fogAt = (name: string) => fog.find((p) => p.place === name);
-      const route = tripRoute(trip, live, places, rail.paths[trip.id]);
-      route?.legs.forEach((points, i) => {
-        const timed = route.timed[i];
+      if (route) {
         const now = Date.now();
-        const running = !!timed && now >= timed.dep && now <= timed.arr;
-        lines.push({
-          id: `${trip.id}-${i}`,
-          points,
-          color: '#0f2140',
-          weight: running ? 4 : 3,
-          dashed: i === 1 && !running,
-          flow: running,
-          label: timed?.trainNo ?? (i === 0 ? trip.first.trainNo : (trip.second?.trainNo ?? '')),
+        const mine = samples.filter((x) => x.tripId === trip.id);
+        // A white casing under each leg, so the fog colours read on any map.
+        route.legs.forEach((points, i) => lines.push({ id: `${trip.id}-${i}-case`, points, color: '#ffffff', weight: i === 0 ? 9 : 7 }));
+        trackStretches(route.legs, mine, visAt).forEach((part, k) => {
+          const timed = route.timed[part.leg];
+          const running = !!timed && now >= timed.dep && now <= timed.arr;
+          lines.push({
+            id: `${trip.id}-${part.leg}-${k}`,
+            points: part.points,
+            color: trackColor(part.vis),
+            weight: part.leg === 0 ? 5 : 4,
+            flow: running,
+            label: `${timed?.trainNo ?? (part.leg === 0 ? trip.first.trainNo : (trip.second?.trainNo ?? ''))}${part.vis !== undefined ? t(`: ${metres(Math.round(part.vis))} visibility here as it passes`, `: यहाँ से गुज़रते समय दृश्यता ${metres(Math.round(part.vis))}`) : ''}`,
+          });
         });
-      });
+      }
       const station = (name: string, coords: typeof a, role: 'from' | 'change' | 'to') => {
         if (!coords) return;
         const f = fogAt(name);
@@ -103,7 +118,7 @@ export function FogPage(_: PageProps) {
       if (trip.second) station(trip.second.to, c, 'to');
     }
     return { pins, lines };
-  }, [active, places]);
+  }, [routes, places, trackVis]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const movers: Mover[] = active.flatMap(({ trip, live }) => {
     const route = tripRoute(trip, live, places, rail.paths[trip.id]);
@@ -135,7 +150,7 @@ export function FogPage(_: PageProps) {
 
   return (
     <MapSheet
-      map={(pad) => <MapView fill fit pins={pins} lines={lines} movers={movers} padBottom={pad} padTop={100} center={[26.5, 80.3]} zoom={6} />}
+      map={(pad) => <MapView fill fit pins={pins} lines={lines} movers={movers} padBottom={pad} padTop={100} center={[26.5, 80.3]} zoom={6} legend={active.length ? <TrackKey /> : undefined} />}
       overlay={
         <Headline tone={top ? (top.live.level === 'safe' ? 'go' : top.live.level === 'tight' ? 'sodium' : 'stop') : undefined}>
           {top ? <TopLine trip={top.trip} live={top.live} /> : t('Add your two trains to watch the change.', 'बदलाव पर नज़र रखने के लिए अपनी दोनों ट्रेनें जोड़ें।')}
@@ -199,6 +214,30 @@ export function FogPage(_: PageProps) {
         (CC BY 4.0). {t('Fog bands follow the India Meteorological Department.', 'कोहरे के स्तर भारत मौसम विज्ञान विभाग के अनुसार।')}
       </p>
     </MapSheet>
+  );
+}
+
+/** What the track colours mean. */
+function TrackKey() {
+  const t = useT();
+  const items: [number, string][] = [
+    [2000, t('Clear', 'साफ़')],
+    [700, t('Mist', 'धुंध')],
+    [300, t('Fog', 'कोहरा')],
+    [100, t('Dense', 'घना')],
+  ];
+  return (
+    <div className="mb-1 ml-1 rounded-xl border border-line bg-card/95 px-2 py-1.5 text-xs shadow-sm backdrop-blur sm:px-2.5 sm:py-2">
+      <p className="mb-1 hidden font-medium text-ink sm:block">{t('Fog as your train passes', 'आपकी ट्रेन के गुज़रते समय कोहरा')}</p>
+      <div className="flex items-center gap-2.5">
+        {items.map(([v, label]) => (
+          <span key={label} className="inline-flex items-center gap-1 text-muted">
+            <span className="h-1.5 w-4 rounded-full" style={{ background: trackColor(v) }} aria-hidden />
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -291,8 +330,6 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
 
 
 const MIN = 60_000;
-const PRESETS = [0, 15, 30, 60];
-
 const DAY = 86_400_000;
 /** "+1" when a time falls on a later day than the journey's start, as timetables print it. */
 function dayPlus(ms: number, startMs: number) {
@@ -493,7 +530,14 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
             </span>
           )}
         </p>
-        <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        <DelayStepper
+          trip={trip}
+          live={shown}
+          value={delay}
+          reported={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null}
+          onChange={setPreview}
+          onReport={report}
+        />
         <OnTrain trip={trip} onFix={(late) => report(late, true)} />
         <RidersNote
           trainNo={trip.first.trainNo}
@@ -536,24 +580,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         <ErrorNote message={error} />
       </div>
 
-      <Timeline trip={trip} live={shown} delay={delay} previewing={preview !== null} onPreview={setPreview} />
       <Workings trip={trip} live={shown} previewing={preview !== null} reportedAt={assessedFirst.delayUpdatedAt} byRiders={fromRiders?.riders ?? 0} />
-
-      {preview !== null && preview !== trip.first.delayMin && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-sodium/40 bg-sodium/10 px-3 py-2.5 text-sm">
-          <span className="min-w-0 flex-1">
-            {preview === 0
-              ? t(`What if ${trip.first.trainNo} is on time?`, `अगर ${trip.first.trainNo} समय पर हो तो?`)
-              : t(`What if ${trip.first.trainNo} is ${preview} min late?`, `अगर ${trip.first.trainNo} ${preview} मिनट लेट हो तो?`)}
-          </span>
-          <Button className="!min-h-9" onClick={() => report(preview)}>
-            {preview === 0 ? t('Report on time', 'समय पर दर्ज करें') : t(`Report ${preview} min late`, `${preview} मिनट लेट दर्ज करें`)}
-          </Button>
-          <Button variant="quiet" className="!min-h-9" onClick={() => setPreview(null)}>
-            {t('Reset', 'वापस')}
-          </Button>
-        </div>
-      )}
 
       {fog.length > 0 ? (
         <FogStations fog={fog} />
@@ -672,309 +699,149 @@ function OnTrain({ trip, onFix }: { trip: Trip; onFix: (delayMin: number) => Pro
   );
 }
 
-function DelayPicker({ current, onPick }: { current: number | null; onPick: (m: number) => void }) {
-  const t = useT();
-  const [editing, setEditing] = useState<string | null>(null);
-  const custom = current !== null && !PRESETS.includes(current);
-  const commit = () => {
-    const n = Math.round(Number(editing));
-    if (editing !== null && editing.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 600) onPick(n);
-    setEditing(null);
-  };
-  const cell = 'flex h-11 min-w-0 items-center justify-center px-1 text-sm font-medium tabular-nums transition-colors';
-  return (
-    <div role="radiogroup" aria-label={t('Delay', 'देरी')} className="grid grid-cols-5 divide-x divide-line overflow-hidden rounded-xl border border-line bg-card">
-      {PRESETS.map((m) => {
-        const on = current === m;
-        return (
-          <button
-            key={m}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onPick(m)}
-            className={cx(cell, on ? 'bg-ink text-paper' : 'text-ink hover:bg-paper')}
-          >
-            {m === 0 ? t('On time', 'समय पर') : `+${m}`}
-          </button>
-        );
-      })}
-      <input
-        type="text"
-        inputMode="numeric"
-        aria-label={t('Other delay, in minutes', 'अन्य देरी, मिनट में')}
-        placeholder={t('Other', 'अन्य')}
-        value={editing ?? (custom ? `+${current}` : '')}
-        onFocus={() => setEditing(custom ? String(current) : '')}
-        onChange={(e) => setEditing(e.target.value.replace(/[^0-9]/g, ''))}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') {
-            setEditing(null);
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-        className={cx(cell, 'w-full bg-transparent text-center outline-none placeholder:text-muted focus:bg-paper', custom && editing === null && '!bg-ink !text-paper')}
-      />
-    </div>
-  );
-}
-
-const shortClock = (ms: number) => {
-  const d = new Date(ms);
-  return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
 /**
- * The arrival on a time line. With a connection: when the first train gets
- * in (with its delay), the walk to the platform, the doubt, and when the
- * connection leaves. A direct train: the timetable time, the delay and the
- * doubt. Drag anywhere on the track to ask "what if it's later?".
+ * How late the first train is: one big number, stepped five minutes at a
+ * time (hold to keep going) or typed. Every step re-runs the forecast at
+ * once, so the verdict and the stops above answer before anything is saved;
+ * Report shares it with everyone tracking the train.
  */
-function Timeline({
+function DelayStepper({
   trip,
   live,
-  delay,
-  previewing,
-  onPreview,
+  value,
+  reported,
+  onChange,
+  onReport,
 }: {
   trip: Trip;
   live: ConnectionAssessment;
-  delay: number;
-  previewing: boolean;
-  onPreview: (m: number | null) => void;
+  value: number;
+  reported: number | null;
+  onChange: (m: number | null) => void;
+  onReport: (m: number) => Promise<void> | void;
 }) {
   const t = useT();
-  const track = useRef<HTMLDivElement>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const hold = useRef<{ timer?: number; repeat?: number }>({});
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const set = (m: number) => onChange(Math.max(0, Math.min(600, m)));
+  const step = (by: number) => set(Math.round(valueRef.current / 5) * 5 + by);
+  const startHold = (by: number) => {
+    step(by);
+    hold.current.timer = window.setTimeout(() => {
+      hold.current.repeat = window.setInterval(() => step(by), 110);
+    }, 420);
+  };
+  const stopHold = () => {
+    clearTimeout(hold.current.timer);
+    clearInterval(hold.current.repeat);
+  };
+  useEffect(() => stopHold, []);
+  const commitTyping = () => {
+    const n = Math.round(Number(typing));
+    if (typing !== null && typing.trim() !== '' && Number.isFinite(n)) set(n);
+    setTyping(null);
+  };
+  const changed = reported === null || value !== reported;
   const second = trip.second;
-  const sched = Date.parse(trip.first.scheduledArr);
-  // The handle is how late it is now; the band is where the arrival will likely land.
-  const arr = sched + delay * MIN;
-  const { p10, p50, p90 } = live.arrival;
-  const likely = sched + p50 * MIN;
-  const lo = sched + p10 * MIN;
-  const hi = sched + p90 * MIN;
-  const walked = likely + (second ? (trip.transferMin ?? 0) : 0) * MIN;
-  const dep = second ? Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN : sched;
-  const now = Date.now();
-
-  // Hold the scale still while dragging, or the track would slide under the finger;
-  // it only grows when the finger reaches the end.
-  const live_range = {
-    start: Math.min(sched, dep, lo) - 15 * MIN,
-    end: Math.max(hi, walked, arr, dep, sched + 30 * MIN) + 20 * MIN,
-  };
-  const frozen = useRef<typeof live_range | null>(null);
-  const [, redraw] = useState(0);
-  const { start, end } = frozen.current ?? live_range;
-  // Glide on taps and presets; follow the finger exactly while dragging.
-  const dragging = frozen.current !== null;
-  const m = dragging ? '' : 'tl-move';
-  const frac = (at: number) => Math.min(1, Math.max(0, (at - start) / (end - start)));
-  const x = (at: number) => `${frac(at) * 100}%`;
-  const w = (a: number, b: number) => `${Math.max(0, frac(b) - frac(a)) * 100}%`;
-
-  const tone = SIGNAL[live.level];
-  const verdict = second
-    ? t(`${pct(live.makeChance ?? 0)} chance`, `${pct(live.makeChance ?? 0)} संभावना`)
-    : p50 <= 0
-      ? t('On time', 'समय पर')
-      : t(`${p50} min late`, `${p50} मिनट लेट`);
-  const bandMid = hi > lo ? ((likely - lo) / (hi - lo)) * 100 : 50;
-
-  // Ticks every 10, 15, 30 or 60 minutes, whichever gives four to seven.
-  const spanMin = (end - start) / MIN;
-  const step = [10, 15, 30, 60, 120].find((m) => spanMin / m <= 7) ?? 120;
-  const ticks: number[] = [];
-  for (let at = Math.ceil(start / (step * MIN)) * step * MIN; at <= end; at += step * MIN) ticks.push(at);
-
-  // Minute by minute while dragging, at most one update a frame.
-  const pending = useRef<number | null>(null);
-  const setFromPointer = (clientX: number) => {
-    const box = track.current!.getBoundingClientRect();
-    const range = frozen.current ?? { start, end };
-    const at = range.start + ((clientX - box.left) / box.width) * (range.end - range.start);
-    if (frozen.current && at > range.end - 5 * MIN && at - sched < 300 * MIN) {
-      frozen.current = { ...range, end: range.end + 3 * MIN };
-      redraw((n) => n + 1);
-    }
-    const next = Math.max(0, Math.min(300, Math.round((at - sched) / MIN)));
-    if (pending.current === null) {
-      requestAnimationFrame(() => {
-        if (pending.current !== null) onPreview(pending.current);
-        pending.current = null;
-      });
-    }
-    pending.current = next;
-  };
-  const release = () => {
-    frozen.current = null;
-    redraw((n) => n + 1);
-  };
-  const scrub = useScrub({
-    onStart: () => {
-      frozen.current = { start, end };
-    },
-    onPick: setFromPointer,
-    onEnd: release,
-  });
-
-  const flag = (at: number, top: boolean, time: string, label: string, strong?: boolean) => (
-    <div
-      className={cx('absolute', m)}
-      style={{
-        left: x(at),
-        transform: `translateX(-${frac(at) * 100}%)`,
-        [top ? 'bottom' : 'top']: 0,
-      }}
-    >
-      <div className={cx('rounded-lg border bg-card px-2 py-1 text-left leading-tight shadow-sm', strong ? 'border-ink/40' : 'border-line')}>
-        <span className="board block text-lg">{time}</span>
-        <span className="block whitespace-nowrap text-xs text-muted">{label}</span>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="mt-5 rounded-2xl border border-line bg-card px-4 pt-3 pb-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-sm text-muted">
-          {second ? t(`Change at ${trip.first.to}`, `${trip.first.to} पर बदलाव`) : t(`Arriving at ${trip.first.to}`, `${trip.first.to} पहुँचना`)}
-        </p>
-        <span
-          className="board shrink-0 rounded-full px-3 py-1 text-lg"
-          style={{
-            color: live.level === 'tight' ? 'var(--color-sodium-ink)' : tone,
-            background: `color-mix(in srgb, ${tone} 14%, transparent)`,
-          }}
-        >
-          {verdict}
-        </span>
-      </div>
-
-      <div
-        className="relative mt-3 select-none"
-        aria-label={
-          second
-            ? t(
-                `Likely in ${clock(new Date(likely).toISOString())}, connection leaves ${clock(new Date(dep).toISOString())}`,
-                `संभवतः ${clock(new Date(likely).toISOString())} पर पहुँचेगी, आगे की ट्रेन ${clock(new Date(dep).toISOString())} पर निकलेगी`,
-              )
-            : t(
-                `Due ${clock(trip.first.scheduledArr)}, likely ${clock(new Date(likely).toISOString())}`,
-                `समय ${clock(trip.first.scheduledArr)}, अनुमान ${clock(new Date(likely).toISOString())}`,
-              )
+  const outcome = !second
+    ? { tone: live.level, text: t(`Likely in at ${clock(expectedArr(trip, live))}`, `लगभग ${clock(expectedArr(trip, live))} पर पहुँचेगी`) }
+    : live.level === 'missed'
+      ? {
+          tone: 'missed' as const,
+          text: live.nextOption
+            ? t(`${second.trainNo}: ${pct(live.makeChance ?? 0)}. Take ${live.nextOption.trainNo}, ${pct(live.nextOption.makeChance)} likely.`, `${second.trainNo}: ${pct(live.makeChance ?? 0)}। ${live.nextOption.trainNo} लें, ${pct(live.nextOption.makeChance)} संभावना।`)
+            : t(`${second.trainNo}: ${pct(live.makeChance ?? 0)}. No later train found yet.`, `${second.trainNo}: ${pct(live.makeChance ?? 0)}। बाद की ट्रेन नहीं मिली।`),
         }
-      >
-        {/* arriving train, above the track */}
-        <div className="relative h-[46px]">
-          {flag(
-            likely,
-            true,
-            clock(new Date(likely).toISOString()),
-            t(`${trip.first.trainNo} likely in${p50 > 0 ? `, +${p50}` : ''}`, `${trip.first.trainNo} संभवतः${p50 > 0 ? `, +${p50}` : ''}`),
-            previewing,
-          )}
-        </div>
-        <div
-          ref={track}
-          className="relative h-10 cursor-pointer touch-pan-y"
-          {...scrub}
+      : { tone: live.level, text: t(`${cap(pct(live.makeChance ?? 0))} chance of making ${second.trainNo}`, `${second.trainNo} पकड़ने की ${pct(live.makeChance ?? 0)} संभावना`) };
+  const round = 'grid size-12 shrink-0 place-items-center rounded-full border border-line bg-card text-2xl leading-none text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40';
+  return (
+    <div className="rounded-2xl border border-line bg-card p-3.5">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className={round}
+          aria-label={t('5 minutes less late', '5 मिनट कम')}
+          disabled={value <= 0}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            startHold(-5);
+          }}
+          onPointerUp={stopHold}
+          onPointerLeave={stopHold}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), step(-5))}
         >
-          {/* stems from the flags to the track */}
-          <div className={cx('absolute top-0 h-1/2 w-px bg-ink/30', m)} style={{ left: x(likely) }} />
-          <div className={cx('absolute bottom-0 h-1/2 w-px bg-ink/30', m)} style={{ left: x(dep) }} />
-          <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-line" />
-          {now >= start && now <= end && <div className={cx('absolute inset-y-1 w-0 border-l border-dashed border-ink/50', m)} style={{ left: x(now) }} title={t('Now', 'अभी')} />}
-          <div className={cx('absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-stop/60', m)} style={{ left: x(sched), width: w(sched, Math.max(sched, arr)) }} />
-          {second && <div className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-ink/80', m)} style={{ left: x(likely), width: w(likely, walked) }} />}
-          {/* the gap that decides it: spare time in the verdict colour, or the shortfall in red */}
-          {second &&
-            (dep > walked ? (
-              <div
-                className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full', m)}
-                style={{
-                  left: x(walked),
-                  width: w(walked, dep),
-                  background: tone,
-                }}
-              />
-            ) : (
-              <div
-                className={cx('absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full', m)}
-                style={{
-                  left: x(dep),
-                  width: w(dep, walked),
-                  background: 'repeating-linear-gradient(135deg, rgb(207 74 60 / 0.6) 0 3px, transparent 3px 6px)',
-                }}
-              />
-            ))}
-          {/* where the arrival will land 8 times in 10, darkest where it's most likely */}
-          {hi > lo && (
-            <div
-              className={cx('absolute top-1/2 h-4 -translate-y-1/2 rounded-full', m)}
-              style={{
-                left: x(lo),
-                width: w(lo, hi),
-                background: `linear-gradient(90deg, rgb(42 111 211 / 0.1) 0%, rgb(42 111 211 / 0.5) ${bandMid}%, rgb(42 111 211 / 0.1) 100%)`,
-              }}
-            />
-          )}
-          <div className={cx('absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ice-deep', m)} style={{ left: x(likely) }} />
-          {/* the connection leaves, or the timetable arrival */}
-          <div className={cx('absolute top-1 bottom-1 -translate-x-1/2 rounded-full', m, second ? 'w-0.5 bg-ink' : 'w-px bg-ink/60')} style={{ left: x(dep) }} />
-          {/* the arrival: drag it, or use the arrow keys */}
-          <button
-            type="button"
-            role="slider"
-            aria-label={t(`What if ${trip.first.trainNo} is later?`, `अगर ${trip.first.trainNo} और लेट हो?`)}
-            aria-valuemin={0}
-            aria-valuemax={300}
-            aria-valuenow={delay}
-            aria-valuetext={t(`${delay} min late`, `${delay} मिनट लेट`)}
-            className={cx(
-              'absolute top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-[3px] border-card shadow-md active:scale-110 active:cursor-grabbing',
-              m || 'transition-[scale,background-color] duration-150',
-              previewing ? 'bg-sodium' : 'bg-ink',
-            )}
-            style={{ left: x(arr) }}
+          −
+        </button>
+        <label className="flex min-w-0 flex-1 items-baseline justify-center gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label={t(`How late ${trip.first.trainNo} is, in minutes`, `${trip.first.trainNo} कितनी लेट है, मिनट में`)}
+            className="board bg-transparent text-right text-[44px] leading-none text-ink tabular-nums outline-none focus:underline focus:decoration-line focus:underline-offset-8"
+            style={{ width: `${Math.max(1, (typing ?? String(value)).length) * 0.62 + 0.1}em` }}
+            value={typing ?? String(value)}
+            onFocus={(e) => {
+              setTyping(String(value));
+              e.target.select();
+            }}
+            onChange={(e) => setTyping(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+            onBlur={commitTyping}
             onKeyDown={(e) => {
-              const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 5 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -5 : 0;
-              if (!d) return;
-              e.preventDefault();
-              onPreview(Math.max(0, Math.min(300, delay + d)));
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              if (e.key === 'Escape') {
+                setTyping(null);
+                (e.target as HTMLInputElement).blur();
+              }
+              if (e.key === 'ArrowUp') (e.preventDefault(), step(5));
+              if (e.key === 'ArrowDown') (e.preventDefault(), step(-5));
             }}
           />
-        </div>
-        {/* below the track: the connection, or the timetable time */}
-        <div className="relative h-[46px]">
-          {second
-            ? flag(dep, false, clock(new Date(dep).toISOString()), t(`${second.trainNo} leaves`, `${second.trainNo} छूटे`), true)
-            : flag(sched, false, clock(trip.first.scheduledArr), t('Timetable', 'समय सारणी'))}
-        </div>
-        {/* time axis */}
-        <div className="relative mt-2 h-4 border-t border-line text-xs text-muted tabular-nums">
-          {ticks.map((at) => (
-            <span key={at} className={cx('tl-tick absolute top-0.5 -translate-x-1/2', m)} style={{ left: x(at) }}>
-              {shortClock(at)}
-            </span>
-          ))}
-        </div>
+          <span className="text-base text-muted">{value === 0 ? t('on time', 'समय पर') : t('min late', 'मिनट लेट')}</span>
+        </label>
+        <button
+          type="button"
+          className={round}
+          aria-label={t('5 minutes later', '5 मिनट ज़्यादा')}
+          disabled={value >= 600}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            startHold(5);
+          }}
+          onPointerUp={stopHold}
+          onPointerLeave={stopHold}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), step(5))}
+        >
+          +
+        </button>
       </div>
 
-      <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-        <Key swatch="bg-stop/60">{t('Late now', 'अभी की देरी')}</Key>
-        <Key swatch="bg-[linear-gradient(90deg,rgb(42_111_211/0.1),rgb(42_111_211/0.5),rgb(42_111_211/0.1))]">{t('Likely arrival, 8 in 10', 'संभावित पहुँच, 10 में 8 बार')}</Key>
-        {second && <Key swatch="bg-ink/80">{t(`${trip.transferMin ?? 0} to ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} min to change`, `बदलने के ${trip.transferMin ?? 0} से ${(trip.transferMin ?? 0) + (live.transferDoubtMin ?? 0)} मिनट`)}</Key>}
-        {now >= start && now <= end && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3 w-0 border-l border-dashed border-ink/60" />
-            {t(`Now, ${shortClock(now)}`, `अभी, ${shortClock(now)}`)}
-          </span>
-        )}
-        <span className="ml-auto">{t('Drag the dot to try how late it is now', 'अभी की देरी आज़माने के लिए बिंदु खिसकाएँ')}</span>
+      <p className={cx('mt-3 rounded-xl px-3 py-2 text-center text-sm font-medium', `outcome-${outcome.tone}`)} aria-live="polite">
+        {outcome.text}
       </p>
+
+      {changed && (
+        <div className="mt-2.5 flex gap-2">
+          <Button
+            className="!min-h-10 flex-1"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              await onReport(value);
+              setSaving(false);
+            }}
+          >
+            {saving ? t('Sharing…', 'भेज रहे हैं…') : value === 0 ? t('Report on time', 'समय पर दर्ज करें') : t(`Report ${value} min late`, `${value} मिनट लेट दर्ज करें`)}
+          </Button>
+          {reported !== null && (
+            <Button variant="quiet" className="!min-h-10" onClick={() => onChange(null)}>
+              {t(`Back to ${reported}`, `${reported} पर वापस`)}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1063,15 +930,6 @@ function Workings({
       </ul>
       <p className="mt-2 border-t border-line pt-2 text-sm font-semibold">{result}</p>
     </details>
-  );
-}
-
-function Key({ swatch, children }: { swatch: string; children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={cx('inline-block h-2 w-4 rounded-full', swatch)} />
-      {children}
-    </span>
   );
 }
 
