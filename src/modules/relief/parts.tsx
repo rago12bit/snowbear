@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { BedDouble, Building2, ChevronLeft, MapPinned, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { BedDouble, Building2, ChevronLeft, MapPinned, MessageCircle, Minus, Navigation, Phone, Plus, Share2, Tent, Thermometer, Users } from 'lucide-react';
 import type { ItemKind } from '../../../shared/relief';
 import { SIGNAL, clock, cx } from '../../lib/ui';
 import { coldLevel } from '../../../shared/relief';
@@ -172,6 +172,47 @@ export const km = (n: number) => (n < 1 ? `${Math.round(n * 1000)} m` : `${n < 1
  * Everything about one shelter: who runs it and how to reach them, how full it
  * was last night, what it has asked for, and how to get there.
  */
+/**
+ * "Tell the shelter you're coming": a ready WhatsApp message to the number
+ * DUSIB lists for the shelter, so a bed can be kept. Only for mobile numbers,
+ * which are the ones on WhatsApp.
+ */
+function HeadsUp({ name, phone, min }: { name: string; phone: string; min?: number }) {
+  const [people, setPeople] = useState(1);
+  const digits = phone.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+  if (!/^[6-9]\d{9}$/.test(digits)) return null;
+  const eta = min ? (min <= 10 ? 10 : Math.round(min / 5) * 5) : null;
+  const text = `Hello, a heads-up for ${name} night shelter tonight: ${people === 1 ? '1 person' : `${people} people`} coming${eta ? `, about ${eta} min away` : ''}. Is there space?`;
+  return (
+    <div className="mt-3 rounded-2xl border border-go/30 bg-go/5 p-3.5">
+      <p className="font-semibold">Going there tonight?</p>
+      <p className="text-sm text-muted">Tell the caretaker you're on the way, so beds can be kept.</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2" role="group" aria-label="People coming">
+          <button type="button" onClick={() => setPeople((n) => Math.max(1, n - 1))} disabled={people <= 1} className="grid h-10 w-10 place-items-center rounded-full border border-line bg-card hover:border-ice disabled:opacity-40" aria-label="Fewer people">
+            <Minus size={16} />
+          </button>
+          <span className="min-w-[4.5rem] text-center text-base font-semibold tabular-nums" aria-live="polite">
+            {people === 1 ? '1 person' : `${people} people`}
+          </span>
+          <button type="button" onClick={() => setPeople((n) => Math.min(20, n + 1))} className="grid h-10 w-10 place-items-center rounded-full border border-line bg-card hover:border-ice" aria-label="More people">
+            <Plus size={16} />
+          </button>
+        </div>
+        <a
+          href={`https://wa.me/91${digits}?text=${encodeURIComponent(text)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-go px-4 text-base font-semibold text-white hover:brightness-110"
+        >
+          <MessageCircle size={16} /> Tell them on WhatsApp
+        </a>
+      </div>
+      <p className="mt-2 text-xs text-muted">"{text}"</p>
+    </div>
+  );
+}
+
 export function ShelterDetail({
   shelter,
   asks,
@@ -292,6 +333,7 @@ export function ShelterDetail({
           )}
         </div>
       )}
+      {o?.agencyPhone && <HeadsUp name={shelter.name} phone={o.agencyPhone} min={here?.real ? (road?.min ?? (distance != null ? Math.round((distance / 18) * 60) + 5 : undefined)) : undefined} />}
       {helpline && (
         <p className="mt-2 text-sm text-muted">
           Government shelter helpline, free and round the clock:{' '}
