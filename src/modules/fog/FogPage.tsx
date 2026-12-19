@@ -2,7 +2,8 @@ import { useScrub } from '../../lib/scrub';
 import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, LocateFixed, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { delayFromPosition, positionAt, timeStops, OFF_LINE_KM } from '../../../shared/onboard';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
 import { finalStop, toInput, tripFog } from './tripInput';
@@ -13,7 +14,7 @@ import { shareReport, useRiders, type Riders } from './riders';
 import type { CrowdDelay } from '../../../shared/crowd';
 import { client, errorText, localMode, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
-import { useRailPaths } from '../../lib/rail';
+import { legRows, useRailPaths } from '../../lib/rail';
 import { Headline, MapSheet, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
@@ -377,6 +378,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
           )}
         </p>
         <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
+        <OnTrain trip={trip} onFix={report} />
         <RidersNote trainNo={trip.first.trainNo} others={othersFirst} inUse={!!fromRiders} />
         {second && othersSecond && (
           <RidersNote trainNo={second.trainNo} others={othersSecond} inUse={toInput(trip, riders.apply).second?.delayUpdatedAt !== (second.delayUpdatedAt ?? undefined)} connection />
@@ -473,6 +475,80 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
 /** On time, +15, +30, +60 or any number: one row, one height, one border. */
 /** Indian Railways' official running status. It has no link to a single train, so we copy the number. */
 const NTES_URL = 'https://enquiry.indianrail.gov.in/mntes/';
+
+/** Where the phone is, once. */
+const locate = () =>
+  new Promise<{ lat: number; lon: number }>((ok, fail) => {
+    if (!navigator.geolocation) return fail(new Error('no-geo'));
+    navigator.geolocation.getCurrentPosition(
+      (p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      (e) => fail(new Error(e.code === e.PERMISSION_DENIED ? 'denied' : 'no-fix')),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    );
+  });
+
+/**
+ * "I'm on this train": one tap reads the phone's position against the
+ * timetable and shares the delay it implies with everyone on the train.
+ */
+function OnTrain({ trip, onFix }: { trip: Trip; onFix: (delayMin: number) => Promise<void> }) {
+  const t = useT();
+  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({});
+  const no = trip.first.trainNo;
+  const go = async () => {
+    setState({ busy: true });
+    try {
+      const rows = await legRows(no, trip.first.from, trip.first.to);
+      const stops = rows ? timeStops(rows, trip.first.scheduledDep) : [];
+      if (stops.length < 2) throw new Error(t(`The timetable doesn't have ${no}'s stops from ${trip.first.from} to ${trip.first.to}. Pick the delay above instead.`, `टाइमटेबल में ${trip.first.from} से ${trip.first.to} तक ${no} के स्टॉप नहीं हैं। ऊपर से देरी चुनें।`));
+      // On the sample day the phone is put on the train, a little behind its last report, as fog would.
+      const here = localMode ? positionAt(stops, Date.now() - ((trip.first.delayMin ?? 0) + 6) * 60_000) : await locate();
+      const fix = delayFromPosition(stops, here, Date.now());
+      if (!fix)
+        throw new Error(
+          t(
+            `You're more than ${OFF_LINE_KM} km from ${no}'s line between ${trip.first.from} and ${trip.first.to}, so this can't tell its delay. Pick it above instead.`,
+            `आप ${trip.first.from} और ${trip.first.to} के बीच ${no} की लाइन से ${OFF_LINE_KM} किमी से ज़्यादा दूर हैं। ऊपर से देरी चुनें।`,
+          ),
+        );
+      const late = Math.max(0, fix.delayMin);
+      await onFix(late);
+      setState({
+        done: late
+          ? t(`Near ${fix.near}, ${late} min behind the timetable. Shared with everyone tracking ${no}.`, `${fix.near} के पास, टाइमटेबल से ${late} मिनट पीछे। ${no} देख रहे सभी को भेजा।`)
+          : t(`Near ${fix.near}, on time. Shared with everyone tracking ${no}.`, `${fix.near} के पास, समय पर। ${no} देख रहे सभी को भेजा।`),
+      });
+    } catch (e) {
+      const m = (e as Error).message;
+      setState({
+        error:
+          m === 'denied'
+            ? t('Location is turned off for Snowbear. Allow it in the browser, or pick the delay above.', 'Snowbear के लिए लोकेशन बंद है। ब्राउज़र में अनुमति दें, या ऊपर से देरी चुनें।')
+            : m === 'no-fix' || m === 'no-geo'
+              ? t("Couldn't get a location fix. Try again by a window, or pick the delay above.", 'लोकेशन नहीं मिली। खिड़की के पास फिर कोशिश करें, या ऊपर से देरी चुनें।')
+              : m,
+      });
+    }
+  };
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={go}
+        disabled={state.busy}
+        className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-line bg-card px-3 text-sm font-medium transition-colors hover:border-ink disabled:opacity-60"
+      >
+        <LocateFixed size={16} className={cx(state.busy && 'animate-pulse')} aria-hidden />
+        {state.busy ? t('Finding where the train is…', 'ट्रेन कहाँ है, देख रहे हैं…') : t(`I'm on ${no}: work out the delay from where I am`, `मैं ${no} में हूँ: मेरी जगह से देरी निकालें`)}
+      </button>
+      {(state.done || state.error) && (
+        <p role="status" className={cx('mt-1.5 text-sm', state.error ? 'text-stop' : 'text-ink')}>
+          {state.done ?? state.error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function DelayPicker({ current, onPick }: { current: number | null; onPick: (m: number) => void }) {
   const t = useT();

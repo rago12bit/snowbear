@@ -104,6 +104,17 @@ export async function railPath(trainNo: string, fromName: string, toName: string
   return pts.length >= 2 ? pts : null;
 }
 
+/** A leg's timetable rows, boarding to alighting station by name: [name, lat, lon, arr, dep, day]. */
+export async function legRows(trainNo: string, fromName: string, toName: string) {
+  const stops = await loadTrain(trainNo).catch(() => null);
+  if (!stops) return null;
+  const norm = (s: string) => s.trim().toLowerCase();
+  const a = stops.findIndex((s) => norm(s.name) === norm(fromName));
+  const b = stops.findIndex((s, i) => i > a && norm(s.name) === norm(toName));
+  if (a < 0 || b <= a) return null;
+  return stops.slice(a, b + 1).map((s) => [s.name, s.lat, s.lon, s.arr, s.dep, s.day] as [string, number | null, number | null, string | null, string | null, number]);
+}
+
 /**
  * For each trip, the running path of each leg from the timetable, and the
  * coordinates of its stations, so maps draw the line the train really takes.

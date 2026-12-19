@@ -6,6 +6,7 @@ import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, r
 import { STATION_WEIGHT, stationContext, bestWindows, biasFactor, blendStation, buildAirForecast, correctedSeries, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 import { crowdDelay, withCrowd } from './crowd.ts';
+import { delayFromPosition, positionAt, timeStops } from './onboard.ts';
 import { decideAirAlert } from './airAlert.ts';
 import { acceptHit, buildingKey, landmarkKey, placeFromKnown, pointsTo, searchTexts } from './place.ts';
 
@@ -728,4 +729,34 @@ test('air alerts: announce a playable window once, cancel it once if it falls th
   const later = decideAirAlert(first.memory, 'X', smog, fc([]), new Date(now.getTime() + 5 * 3_600_000));
   assert.equal(later.send, undefined);
   assert.deepEqual(later.memory, {});
+});
+
+test('onboard: where the rider is on the line gives the delay', () => {
+  // Board at A at 10:00; B is run through at 10:30; halt at C 11:00 to 11:05; D at 11:40 (day 2 past midnight elsewhere is covered below).
+  const stops = timeStops(
+    [
+      ['A', 26.0, 80.0, null, '10:00', 1],
+      ['B', 26.0, 80.3, '10:30', '10:30', 1],
+      ['C', 26.0, 80.6, '11:00', '11:05', 1],
+      ['D', 26.3, 80.6, '11:40', null, 1],
+    ],
+    '2026-12-19T04:30:00.000Z',
+  );
+  const at = (hhmm: string) => Date.parse(`2026-12-19T${hhmm}:00+05:30`);
+  // Halfway A to B (on time there at 10:15), seen at 10:55: 40 min late.
+  const mid = { lat: 26.01, lon: 80.15 };
+  const fix = delayFromPosition(stops, mid, at('10:55'))!;
+  assert.equal(fix.delayMin, 40);
+  assert.equal(fix.near, 'A');
+  // Standing at C during its halt: on time; after it should have left: late by that much.
+  assert.equal(delayFromPosition(stops, { lat: 26.0, lon: 80.6 }, at('11:03'))!.delayMin, 0);
+  assert.equal(delayFromPosition(stops, { lat: 26.0, lon: 80.6 }, at('11:25'))!.delayMin, 20);
+  // Miles from the line: not on this train.
+  assert.equal(delayFromPosition(stops, { lat: 26.5, lon: 80.0 }, at('10:55')), null);
+  // The timetable's own position reads back as on time, and a delayed one as that delay.
+  assert.equal(delayFromPosition(stops, positionAt(stops, at('11:20')), at('11:20'))!.delayMin, 0);
+  assert.equal(delayFromPosition(stops, positionAt(stops, at('10:40')), at('11:15'))!.delayMin, 35);
+  // Days and midnight: a stop on day 2 is a day on.
+  const night = timeStops([['X', 26, 80, null, '23:30', 1], ['Y', 26, 80.5, '00:30', '00:35', 2]], '2026-12-19T18:00:00.000Z');
+  assert.equal(night[1].arr - night[0].dep, 60 * 60_000);
 });
