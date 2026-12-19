@@ -24,6 +24,8 @@ function countdown(ms: number, now: number) {
  * happens. Tapping a line moves the map to that moment and opens its details.
  */
 export function DepartureBoard({
+  title,
+  summary,
   rows,
   start,
   mapAt,
@@ -31,6 +33,9 @@ export function DepartureBoard({
   goTo,
   onPick,
 }: {
+  title: string;
+  /** The day in one sentence. */
+  summary: string;
   rows: BoardRow[];
   /** When the page opened: the map's "now". */
   start: number;
@@ -52,23 +57,26 @@ export function DepartureBoard({
   const lineBefore = scrubbed ? rows.findIndex((r) => r.at >= mapAt - MIN) : -1;
 
   return (
-    <section aria-labelledby="board-title" className="departures mt-4 overflow-hidden rounded-2xl">
-      <header className="flex items-baseline justify-between gap-3 px-4 pb-2 pt-3.5">
-        <h2 id="board-title" className="board text-xl">
-          Your day
-        </h2>
-        <span className="board departures-dim text-base" aria-label={`Time now ${clockOf(now)}`}>
-          {clockOf(now)}
-        </span>
+    <section aria-labelledby="board-title" className="departures overflow-hidden rounded-3xl">
+      <header className="departures-pad pb-4 pt-5 lg:pb-5 lg:pt-7">
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 id="board-title" className="board text-4xl lg:text-5xl">
+            {title}
+          </h1>
+          <span className="board departures-dim text-lg" aria-label={`Time now ${clockOf(now)}`}>
+            {clockOf(now)}
+          </span>
+        </div>
+        {summary && <p className="departures-lede mt-2 max-w-[60ch] text-base leading-relaxed lg:text-lg">{summary}</p>}
       </header>
-      <div className="departures-head grid grid-cols-[4.6rem_1fr_auto] gap-3 px-4 pb-1.5 text-xs" aria-hidden>
+      <div className="departures-head departures-grid departures-pad pb-1.5 text-xs" aria-hidden>
         <span>Time</span>
         <span>What and where</span>
         <span className="text-right">Status</span>
       </div>
 
       {rows.length === 0 ? (
-        <p className="departures-dim px-4 py-5 text-sm">
+        <p className="departures-dim departures-pad py-5 text-sm">
           {loading ? 'Loading your day…' : 'Nothing on the board yet. Add a journey, a ground you play at, or help a shelter, and it shows here in time order.'}
         </p>
       ) : (
@@ -84,7 +92,7 @@ export function DepartureBoard({
                 <li className={cx('departures-row', past && 'is-past', isOpen && 'is-open')} style={{ ['--i' as string]: i }}>
                   <button
                     type="button"
-                    className="grid w-full grid-cols-[4.6rem_1fr_auto] items-start gap-3 px-4 py-2.5 text-left"
+                    className="departures-grid departures-pad w-full items-start py-2.5 text-left lg:py-3"
                     aria-expanded={isOpen}
                     onClick={() => {
                       setOpen(isOpen ? null : r.id);
@@ -92,11 +100,11 @@ export function DepartureBoard({
                     }}
                   >
                     <span className="flap block">
-                      <span className="board block text-lg">{soon ? 'Now' : clockOf(r.at).replace(':00', '')}</span>
+                      <span className="board block text-lg lg:text-xl">{soon ? 'Now' : clockOf(r.at).replace(':00', '')}</span>
                       <span className="departures-dim block text-xs">{soon ? (r.until ? `till ${clockOf(r.until).replace(':00', '')}` : '') : days === 1 ? 'Tomorrow' : days > 1 ? 'Later' : countdown(r.at, now)}</span>
                     </span>
                     <span className="flap block min-w-0">
-                      <span className="board block truncate text-lg">{r.what}</span>
+                      <span className="board block truncate text-lg lg:text-xl">{r.what}</span>
                       <span className="departures-dim block truncate text-sm">{r.where}</span>
                     </span>
                     <span className="flap flex items-center gap-1.5 justify-self-end pt-0.5">
@@ -106,7 +114,7 @@ export function DepartureBoard({
                     </span>
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-3.5 pl-[calc(1rem+4.6rem+0.75rem)]">
+                    <div className="departures-note pb-3.5 pr-5">
                       <p className="text-sm leading-relaxed">{r.note}</p>
                       <button type="button" className="departures-go mt-2.5 rounded-full px-3.5 py-1.5 text-sm font-semibold" onClick={() => goTo(r.tab)}>
                         {OPEN[r.tab]}
@@ -120,14 +128,14 @@ export function DepartureBoard({
           {scrubbed && lineBefore === -1 && <MapLine at={mapAt} />}
         </ol>
       )}
-      <p className="departures-dim border-t border-white/10 px-4 py-2.5 text-xs">Tap a line to see that moment on the map.</p>
+      <p className="departures-dim departures-pad border-t border-white/10 py-3 text-xs">Tap a line to see that moment on the map.</p>
     </section>
   );
 }
 
 function MapLine({ at }: { at: number }) {
   return (
-    <li className="departures-mapline flex items-center gap-2 px-4 py-1 text-xs" aria-label={`The map is showing ${clockOf(at)}`}>
+    <li className="departures-mapline departures-pad flex items-center gap-2 py-1 text-xs" aria-label={`The map is showing ${clockOf(at)}`}>
       <span className="h-px flex-1" />
       Map at {clockOf(at).replace(':00', '')}
       <span className="h-px flex-1" />

@@ -458,6 +458,12 @@ const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; 
 
 /** English labels everywhere (OpenStreetMap's own tiles label places in local scripts). */
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; tiles &copy; Esri, HERE, Garmin, USGS';
+/** A quiet light-grey map, for when the map is a backdrop to the data on it. */
+const QUIET = {
+  base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+  attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+};
 
 export function MapView({
   pins,
@@ -476,7 +482,13 @@ export function MapView({
   fog,
   focus,
   legend,
+  tiles = 'street',
+  wheel,
 }: {
+  /** Street detail, or a quiet grey backdrop. */
+  tiles?: 'street' | 'quiet';
+  /** Zoom with the scroll wheel; off where the map sits inside a scrolling page. */
+  wheel?: boolean;
   /** A key to the colours, in the bottom-left corner. */
   legend?: ReactNode;
   /** A place to glide to, such as the one just chosen. */
@@ -505,8 +517,15 @@ export function MapView({
   const all: [number, number][] = [...pins.map((p) => [p.lat, p.lon] as [number, number]), ...lines.flatMap((l) => l.points)];
 
   return (
-    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={!!fill} zoomControl={!fill}>
-      <TileLayer attribution={ATTRIBUTION} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" maxZoom={18} />
+    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={wheel ?? !!fill} zoomControl={!fill} zoomSnap={tiles === 'quiet' ? 0.25 : 1}>
+      {tiles === 'quiet' ? (
+        <>
+          <TileLayer attribution={QUIET.attribution} url={QUIET.base} maxZoom={16} />
+          <TileLayer url={QUIET.labels} maxZoom={16} />
+        </>
+      ) : (
+        <TileLayer attribution={ATTRIBUTION} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" maxZoom={18} />
+      )}
       <AutoResize />
       {fit && !focus && <FitTo points={all} padBottom={padBottom} padTop={padTop} />}
       {focus && <FlyTo to={focus} padBottom={padBottom} />}

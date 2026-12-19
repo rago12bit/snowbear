@@ -14,7 +14,7 @@ import { BAND_COLOR, airVerdict, bandTone, istClock, playableNow } from '../air/
 import { client, currentUserId, parseJson, type Model } from '../../lib/amplify';
 import { usePlaces } from '../../lib/geo';
 import { useRailPaths } from '../../lib/rail';
-import { Headline, MapSheet } from '../../lib/layout';
+import { Headline, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { airField, useAirSpan, useWind, windFrom } from '../../lib/airflow';
 import { trainAt, tripRoute } from '../fog/tripRoute';
@@ -101,6 +101,7 @@ export function useWinter() {
 export function TodayPage({ goTo }: PageProps) {
   const { alerts, trips, grounds, relief, status, retry, savedAt, shared } = useWinter();
   const { lang, t } = useLang();
+  const desktop = useIsDesktop();
   const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
   const show = (k: Layer) => focus === 'all' || focus === k;
@@ -458,13 +459,18 @@ export function TodayPage({ goTo }: PageProps) {
     ['blankets', t('Blankets', 'कंबल'), HandHeart],
   ] as const;
 
+  // Like a flight screen: a short, quiet map of the day's routes, with the board rising over it.
+  const noteShown = (focus === 'trains' && stations.length > 0) || focus === 'air';
+  const padTop = desktop ? (noteShown ? 112 : 76) : noteShown ? 150 : 118;
   return (
-    <MapSheet
-      initial="peek"
-      map={(pad) => (
+    <div className="relative">
+      <div className="relative z-0 h-[56vh] min-h-[360px] max-h-[560px] w-full lg:h-[52vh]">
+        <div className="absolute inset-0">
         <MapView
           fill
           fit
+          wheel={false}
+          tiles="quiet"
           pins={pins}
           lines={lines}
           movers={movers}
@@ -484,31 +490,30 @@ export function TodayPage({ goTo }: PageProps) {
               : null
           }
           fog={show('trains') && stations.length ? { spots: stations, series: visibility, getTime: () => timeRef.current } : null}
-          padBottom={pad + (hasTime ? 110 : 20)}
-          padTop={focus === 'air' ? 175 : 140}
+          padBottom={hasTime ? 140 : 50}
+          padTop={padTop}
           zoom={6}
           center={[27.5, 79]}
         />
-      )}
-      floor={
-        hasTime && (
-          <TimeSlider
-            start={start}
-            value={hour}
-            onChange={setHour}
-            playing={playing}
-            setPlaying={setPlaying}
-            min={minHour}
-            max={HOURS}
-            marks={marks}
-            profile={profile}
-          />
-        )
-      }
-      overlay={
-        <div className="space-y-2">
-          <Headline tone={headline.tone}>{headline.text}</Headline>
-          <div className="chip-row pointer-events-auto flex gap-1.5 overflow-x-auto pb-1 pr-6" role="radiogroup" aria-label={t('Show on the map', 'मैप पर दिखाएँ')}>
+        </div>
+        <div className="today-fade pointer-events-none absolute inset-x-0 bottom-0 z-[750] h-20" aria-hidden />
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[900] flex flex-col gap-2 p-3 lg:flex-row lg:items-start lg:justify-between lg:p-5">
+          <div className="min-w-0 space-y-2 lg:flex-1">
+            <Headline tone={headline.tone}>{headline.text}</Headline>
+            {focus === 'trains' && stations.length > 0 && (
+              <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
+                {t('Grey haze: the fog forecast at each station', 'धूसर धुंध: हर स्टेशन पर कोहरे का पूर्वानुमान')}
+              </p>
+            )}
+            {focus === 'air' && (
+              <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
+                {wind
+                  ? t('Streaks show the wind, coloured by PM2.5 where they pass', 'लकीरें हवा दिखाती हैं, रंग उस जगह का PM2.5')
+                  : t('Loading the wind…', 'हवा का डेटा आ रहा है…')}
+              </p>
+            )}
+          </div>
+          <div className="chip-row pointer-events-auto flex shrink-0 gap-1.5 overflow-x-auto pb-1 pr-6 lg:pr-0" role="radiogroup" aria-label={t('Show on the map', 'मैप पर दिखाएँ')}>
             {chips.map(([k, label, Icon]) => (
               <Chip
                 key={k}
@@ -521,30 +526,40 @@ export function TodayPage({ goTo }: PageProps) {
               </Chip>
             ))}
           </div>
-          {focus === 'trains' && stations.length > 0 && (
-            <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
-              {t('Grey haze: the fog forecast at each station', 'धूसर धुंध: हर स्टेशन पर कोहरे का पूर्वानुमान')}
-            </p>
-          )}
-          {focus === 'air' && (
-            <p className="pointer-events-auto w-fit rounded-full bg-card/90 px-3 py-1 text-xs text-muted shadow-sm backdrop-blur">
-              {wind
-                ? t('Streaks show the wind, coloured by PM2.5 where they pass', 'लकीरें हवा दिखाती हैं, रंग उस जगह का PM2.5')
-                : t('Loading the wind…', 'हवा का डेटा आ रहा है…')}
-            </p>
-          )}
         </div>
-      }
-    >
-      <h1 className="board text-3xl">{t('Today', 'आज')}</h1>
-      {summary && <p className="mt-2 max-w-[52ch] text-base leading-relaxed text-muted">{summary}</p>}
+        {hasTime && (
+          <div className="absolute inset-x-3 bottom-9 z-[900] mx-auto max-w-[880px] lg:inset-x-6 lg:bottom-12">
+            <TimeSlider
+              start={start}
+              value={hour}
+              onChange={setHour}
+              playing={playing}
+              setPlaying={setPlaying}
+              min={minHour}
+              max={HOURS}
+              marks={marks}
+              profile={profile}
+            />
+          </div>
+        )}
+      </div>
 
-      {status === 'offline' && (
-        <div className="mt-4">
-          <OfflineNote what="journeys, grounds and alerts" onRetry={retry} savedAt={savedAt} />
-        </div>
-      )}
-      <DepartureBoard rows={rows} start={start} mapAt={atMs(hour)} loading={status === 'loading'} goTo={goTo} onPick={pick} />
+      <div className="relative z-10 mx-auto -mt-6 w-full max-w-[880px] px-3 pb-12 lg:-mt-8 lg:px-6">
+        {status === 'offline' && (
+          <div className="mb-3">
+            <OfflineNote what="journeys, grounds and alerts" onRetry={retry} savedAt={savedAt} />
+          </div>
+        )}
+        <DepartureBoard
+          title={t('Today', 'आज')}
+          summary={summary}
+          rows={rows}
+          start={start}
+          mapAt={atMs(hour)}
+          loading={status === 'loading'}
+          goTo={goTo}
+          onPick={pick}
+        />
 
       <section className="mt-7">
         <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -583,7 +598,8 @@ export function TodayPage({ goTo }: PageProps) {
       </section>
 
       <BehindSnowbear />
-    </MapSheet>
+      </div>
+    </div>
   );
 }
 
