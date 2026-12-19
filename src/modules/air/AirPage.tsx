@@ -44,7 +44,7 @@ export function AirPage(_: PageProps) {
     }, 60_000);
     return () => clearInterval(id);
   }, [now]);
-  const { items: grounds, status: loadStatus, retry } = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }));
+  const { items: grounds, status: loadStatus, retry, savedAt } = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }), 'grounds');
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -205,7 +205,7 @@ export function AirPage(_: PageProps) {
       )}
 
       <div className="mt-6 space-y-3">
-        {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} />}
+        {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} savedAt={savedAt} />}
         {loadStatus === 'loading' && ranked.length === 0 && <Loading what="grounds" />}
         {loadStatus === 'ready' && ranked.length === 0 && !adding && <Empty>{t('No grounds yet. Add the places you play.', 'अभी कोई ग्राउंड नहीं। जहाँ खेलते हैं वो जगह जोड़ें।')}</Empty>}
         {ranked.map((r, i) => (

@@ -39,7 +39,7 @@ const metres = (m: number) => (m >= 10_000 ? '10 km+' : m >= 1000 ? `${(m / 1000
 
 export function FogPage(_: PageProps) {
   const t = useT();
-  const { items: trips, status, retry } = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }));
+  const { items: trips, status, retry, savedAt } = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }), 'trips');
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [, tick] = useState(0);
@@ -154,7 +154,7 @@ export function FogPage(_: PageProps) {
       )}
 
       <div className="mt-5 divide-y divide-line">
-        {status === 'offline' && <OfflineNote what="journeys" onRetry={retry} />}
+        {status === 'offline' && <OfflineNote what="journeys" onRetry={retry} savedAt={savedAt} />}
         {status === 'loading' && active.length === 0 && <Loading what="journeys" />}
         {status === 'ready' && active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
         {active.map(({ trip, live }) => (

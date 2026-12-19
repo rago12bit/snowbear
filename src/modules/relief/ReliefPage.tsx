@@ -228,6 +228,7 @@ export function ReliefPage(_: PageProps) {
     asksAt,
     openAsks,
     status: data.status,
+    savedAt: data.savedAt,
     retry: data.reload,
     lows,
     routes,
@@ -318,6 +319,7 @@ interface Ctx {
   asksAt: (id: string) => Ask[];
   openAsks: Ask[];
   status: LiveStatus;
+  savedAt: string | null;
   retry: () => Promise<void>;
   lows: Record<string, Cold>;
   routes: Record<string, Road>;
@@ -417,7 +419,7 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
       <section className="mt-7">
         <h2 className="mb-3 text-lg font-semibold">Asking right now</h2>
         {ctx.status === 'offline' ? (
-          <OfflineNote what="requests and pickups" onRetry={() => void ctx.retry()} />
+          <OfflineNote what="requests and pickups" onRetry={() => void ctx.retry()} savedAt={ctx.savedAt} />
         ) : ctx.status === 'loading' && asks.length === 0 ? (
           <Loading what="requests" />
         ) : asks.length === 0 ? (

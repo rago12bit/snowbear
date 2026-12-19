@@ -1,5 +1,5 @@
 import { useRiders } from '../fog/riders';
-import { OfflineNote, useLive, type LiveStatus } from '../../lib/live';
+import { OfflineNote, save, saved, useLive, type LiveStatus } from '../../lib/live';
 import { useOfficialShelters } from '../relief/data';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, HandHeart, Layers, TrainFront, Volume2, VolumeX, Wind, X, type LucideIcon } from 'lucide-react';
@@ -30,10 +30,12 @@ type Layer = 'trains' | 'air' | 'blankets';
 type Focus = Layer | 'all';
 
 export function useWinter() {
-  const alertsLive = useLive<Model<'Alert'>>(() => client.models.Alert.observeQuery(), () => client.models.Alert.list({ limit: 1 }));
-  const tripsLive = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }));
-  const groundsLive = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }));
+  const alertsLive = useLive<Model<'Alert'>>(() => client.models.Alert.observeQuery(), () => client.models.Alert.list({ limit: 1 }), 'alerts');
+  const tripsLive = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }), 'trips');
+  const groundsLive = useLive<Ground>(() => client.models.Ground.observeQuery(), () => client.models.Ground.list({ limit: 1 }), 'grounds');
   const [reliefStatus, setReliefStatus] = useState<LiveStatus>('loading');
+  const [reliefSavedAt, setReliefSavedAt] = useState<string | null>(null);
+  const reliefLoaded = useRef(false);
   const [relief, setRelief] = useState({
     points: [] as Model<'CollectionPoint'>[],
     shelters: [] as Model<'Shelter'>[],
@@ -51,10 +53,21 @@ export function useWinter() {
     try {
       const [p, s, n, b] = await all;
       if ([p, s, n, b].some((r) => r.errors?.length)) throw new Error('relief lists failed');
-      setRelief({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+      const next = { points: p.data, shelters: s.data, needs: n.data, bundles: b.data };
+      setRelief(next);
+      setReliefSavedAt(null);
+      save('relief', next);
+      reliefLoaded.current = true;
       setReliefStatus('ready');
     } catch {
-      setReliefStatus((st) => (st === 'ready' ? st : 'offline'));
+      if (reliefLoaded.current) return;
+      // No connection: the last good copy, if there is one.
+      const copy = saved<typeof relief>('relief');
+      if (copy) {
+        setRelief(copy.items);
+        setReliefSavedAt(copy.at);
+      }
+      setReliefStatus('offline');
     }
   }, []);
 
@@ -76,11 +89,13 @@ export function useWinter() {
     setReliefStatus('loading');
     void loadRelief();
   };
-  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry, shared: riders.apply };
+  // The oldest of the copies shown, when any list is one.
+  const savedAt = [alertsLive.savedAt, tripsLive.savedAt, groundsLive.savedAt, reliefSavedAt].filter((x): x is string => !!x).sort()[0] ?? null;
+  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry, savedAt, shared: riders.apply };
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, relief, status, retry, shared } = useWinter();
+  const { alerts, trips, grounds, relief, status, retry, savedAt, shared } = useWinter();
   const { lang, t } = useLang();
   const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
@@ -452,7 +467,7 @@ export function TodayPage({ goTo }: PageProps) {
 
       {status === 'offline' && (
         <div className="mt-4">
-          <OfflineNote what="journeys, grounds and alerts" onRetry={retry} />
+          <OfflineNote what="journeys, grounds and alerts" onRetry={retry} savedAt={savedAt} />
         </div>
       )}
       <div className="mt-4 divide-y divide-line rounded-2xl border border-line bg-card">

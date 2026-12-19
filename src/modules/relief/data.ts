@@ -3,9 +3,9 @@
 // donations), plus where you are.
 
 import { bedOdds } from '../../../shared/relief';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { client, localMode, type Model } from '../../lib/amplify';
-import type { LiveStatus } from '../../lib/live';
+import { save, saved, type LiveStatus } from '../../lib/live';
 import type { ItemKind } from '../../../shared/relief';
 
 export type Point = Model<'CollectionPoint'>;
@@ -88,6 +88,8 @@ export function useReliefData() {
   const [state, setState] = useState({ points: [] as Point[], shelters: [] as Shelter[], needs: [] as Need[], bundles: [] as Bundle[] });
   // Whether the lists have loaded, so a failed load never reads as "no requests".
   const [status, setStatus] = useState<LiveStatus>('loading');
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const loaded = useRef(false);
   const reload = useCallback(async () => {
     try {
       const [p, s, n, b] = await Promise.all([
@@ -97,10 +99,21 @@ export function useReliefData() {
         client.models.Bundle.list({ limit: 1000 }),
       ]);
       if ([p, s, n, b].some((r) => r.errors?.length)) throw new Error('lists failed');
-      setState({ points: p.data, shelters: s.data, needs: n.data, bundles: b.data });
+      const next = { points: p.data, shelters: s.data, needs: n.data, bundles: b.data };
+      setState(next);
+      setSavedAt(null);
+      save('relief', next);
+      loaded.current = true;
       setStatus('ready');
     } catch {
-      setStatus((st) => (st === 'ready' ? st : 'offline'));
+      if (loaded.current) return;
+      // No connection: the last good copy, if there is one.
+      const copy = saved<typeof state>('relief');
+      if (copy) {
+        setState(copy.items);
+        setSavedAt(copy.at);
+      }
+      setStatus('offline');
     }
   }, []);
   useEffect(() => {
@@ -108,7 +121,7 @@ export function useReliefData() {
     const t = setInterval(reload, 10_000);
     return () => clearInterval(t);
   }, [reload]);
-  return { ...state, reload, status };
+  return { ...state, reload, status, savedAt };
 }
 
 export type Here = { lat: number; lon: number; real: boolean };
