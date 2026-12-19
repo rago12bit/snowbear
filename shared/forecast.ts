@@ -167,6 +167,8 @@ export interface AirForecast {
   /** The correction applied now (stations / model). */
   factor: number;
   bias?: BiasState;
+  /** Set when the nearest monitor's own forecast was blended in (see `blendStation`). */
+  station?: { name: string; weight: number };
   source: 'open-meteo';
   fetchedAt: string;
 }
@@ -200,6 +202,60 @@ export function buildAirForecast(series: HourValue[], bias: BiasState, now = new
   };
 }
 
+// ---------- A learned forecast from the nearest monitor ----------
+//
+// Chronos-Bolt, Amazon's pretrained time-series model, forecasts the nearest
+// air monitor's next day from its own last three days. Replayed over three
+// weeks of Delhi's 63 monitors, blending it 70/30 with the corrected model
+// cut the 24-hour forecast's error from 43 to 34 µg/m³ and called the right
+// AQI band 57% of the time against 48%. The weight was fitted on the weeks
+// before and held up at every lead time.
+
+export interface StationForecast {
+  station: string;
+  /** The monitor's latest hour; q50[i] is the hour i + 1 after it. */
+  from: string;
+  q50: number[];
+}
+
+export const STATION_WEIGHT = 0.7;
+
+/**
+ * A monitor's last `n` hours, one value per hour ending at its latest hour,
+ * null where it has none: what the forecaster reads. OpenAQ labels an hour
+ * by its start; each is placed at the hour it centres on. Null when the
+ * monitor has gone quiet or too many hours are missing to trust.
+ */
+export function stationContext(history: { at: string; pm25: number }[], now = new Date(), n = 72): { from: string; values: (number | null)[] } | null {
+  const H = 3_600_000;
+  const byHour = new Map<number, number>();
+  for (const p of history) if (p.pm25 > 0 && p.pm25 < 1500) byHour.set(Math.round((Date.parse(p.at) + H / 2) / H), p.pm25);
+  if (!byHour.size) return null;
+  const last = Math.max(...byHour.keys());
+  if (last * H < now.getTime() - 4 * H) return null;
+  const values = Array.from({ length: n }, (_, i) => byHour.get(last - n + 1 + i) ?? null);
+  if (values.filter((v) => v === null).length > n / 4) return null;
+  return { from: new Date(last * H).toISOString(), values };
+}
+
+/**
+ * The model series with the monitor's forecast blended into the hours it
+ * covers, in log space, after the bias correction. Returned as a series of
+ * the same shape (divided back by the correction), so the forecast, the
+ * windows and the chart built from it all carry the blend.
+ */
+export function blendStation(series: HourValue[], bias: BiasState, sf: StationForecast, now = new Date()): HourValue[] {
+  const from = Date.parse(sf.from);
+  return series.map((h) => {
+    const lead = Math.round((Date.parse(h.at) - from) / 3_600_000);
+    const c = lead >= 1 ? sf.q50[lead - 1] : undefined;
+    if (!c || !(c > 0)) return h;
+    const { factor } = correction(bias, (Date.parse(h.at) - now.getTime()) / 3_600_000);
+    const blended = Math.exp(STATION_WEIGHT * Math.log(Math.max(1, c)) + (1 - STATION_WEIGHT) * Math.log(Math.max(1, h.value * factor)));
+    return { at: h.at, value: Math.round((blended / factor) * 10) / 10 };
+  });
+}
+
 /** The value at any moment, blended linearly between the hours either side. */
 export function valueAtSmooth(series: HourValue[], ms: number): number | undefined {
   if (series.length === 0) return undefined;
@@ -225,7 +281,13 @@ export function valueAtSmooth(series: HourValue[], ms: number): number | undefin
  * teach the bias filter what the stations said, and forecast the next day.
  * With no station in reach, the model is corrected by the bias learned before.
  */
-export function refreshGround(readings: Reading[], series: HourValue[], prevBias: BiasState | null | undefined, now = new Date()): { assessment: GroundAssessment; forecast: AirForecast | null } {
+export function refreshGround(
+  readings: Reading[],
+  series: HourValue[],
+  prevBias: BiasState | null | undefined,
+  now = new Date(),
+  station: StationForecast | null = null,
+): { assessment: GroundAssessment; forecast: AirForecast | null } {
   const modelHere = valueAt(series, now.toISOString()) ?? null;
   // What the filter believes about the model's error by now, before today's stations.
   const before = updateBias(prevBias, null, now);
@@ -253,7 +315,10 @@ export function refreshGround(readings: Reading[], series: HourValue[], prevBias
       note: 'No station in reach now; the model, corrected by what nearby stations showed on earlier refreshes.',
     };
   }
-  return { assessment, forecast: series.length ? buildAirForecast(series, bias, now) : null };
+  if (!series.length) return { assessment, forecast: null };
+  if (!station) return { assessment, forecast: buildAirForecast(series, bias, now) };
+  const forecast = buildAirForecast(blendStation(series, bias, station, now), bias, now);
+  return { assessment, forecast: { ...forecast, station: { name: station.station, weight: STATION_WEIGHT } } };
 }
 
 /** The factor to scale a ground's raw model series by: the learned bias, or for older data the ratio now. */
@@ -277,10 +342,15 @@ export function correctedSeries(
         ? forecast.bias.x
         : null;
   if (x === null) return series;
+  // With a monitor's forecast blended in, the hours ahead follow the stored
+  // forecast, easing in over two hours from the reading now.
+  const blended = forecast?.station ? new Map(forecast.next24.map((h) => [Math.round(Date.parse(h.at) / 3_600_000), h.value])) : null;
   return series.map((h) => {
     const leadH = (Date.parse(h.at) - nowMs) / 3_600_000;
     const fade = leadH <= 0 ? 1 : Math.exp(-leadH / BIAS_FADE_H);
-    return { at: h.at, value: h.value * Math.exp(x * fade) };
+    const value = h.value * Math.exp(x * fade);
+    const ahead = leadH > 0 ? blended?.get(Math.round(Date.parse(h.at) / 3_600_000)) : undefined;
+    return { at: h.at, value: ahead === undefined ? value : value + Math.min(1, leadH / 2) * (ahead - value) };
   });
 }
 

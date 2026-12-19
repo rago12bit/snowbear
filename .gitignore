@@ -7,3 +7,6 @@ amplifyconfiguration*
 .DS_Store
 *.log
 .claude/
+
+# Backtest data and results
+scripts/chronos/*.json

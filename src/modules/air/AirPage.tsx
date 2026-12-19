@@ -284,7 +284,7 @@ function sourceLine(a: GroundAssessment, f: AirForecast | null, t: T) {
 const pctText = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%' : `${Math.round(c * 100)}%`);
 
 /** How a ground's estimate was made: the model, each station and its pull, and the range. */
-function AirWorkings({ a }: { a: GroundAssessment }) {
+function AirWorkings({ a, f }: { a: GroundAssessment; f: AirForecast | null }) {
   const t = useT();
   if (!a.factors?.length || a.pm25 === null) return null;
   const model = a.factors.find((f) => f.kind === 'model');
@@ -329,6 +329,17 @@ function AirWorkings({ a }: { a: GroundAssessment }) {
             <span className="shrink-0 font-semibold tabular-nums">×{correction.toFixed(2)}</span>
           </li>
         )}
+        {f?.station && (
+          <li className="flex items-baseline justify-between gap-3">
+            <span className="text-muted">
+              {t(
+                `Next 24 hours: a forecast from the ${f.station.name} monitor's own last 3 days, blended with the corrected model`,
+                `अगले 24 घंटे: ${f.station.name} मॉनिटर के पिछले 3 दिनों से बना पूर्वानुमान, सुधारे गए मॉडल के साथ मिलाकर`,
+              )}
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums">{Math.round(f.station.weight * 100)}%</span>
+          </li>
+        )}
         {model?.vsModel != null && stations.length === 0 && (
           <li className="flex items-baseline justify-between gap-3">
             <span className="text-muted">{t('Correction learned from earlier station readings', 'पिछली स्टेशन रीडिंग से सीखा सुधार')}</span>
@@ -351,6 +362,11 @@ function AirWorkings({ a }: { a: GroundAssessment }) {
           "Stations use EPA's NowCast; the model's error is spread from the stations by kriging, and a Kalman filter carries what it learns into the forecast.",
           'स्टेशन EPA के NowCast से; मॉडल की गलती क्रिगिंग से फैलाई जाती है, और Kalman फ़िल्टर इसे पूर्वानुमान में ले जाता है।',
         )}
+        {f?.station &&
+          t(
+            " The monitor's forecast comes from Chronos-Bolt, Amazon's pretrained time-series model; replayed over three weeks of Delhi's monitors, the blend's error was a fifth lower than the corrected model alone.",
+            ' मॉनिटर का पूर्वानुमान Chronos-Bolt से, जो Amazon का समय-श्रृंखला मॉडल है; दिल्ली के मॉनिटरों के तीन हफ़्तों पर जाँचने पर इस मेल की गलती अकेले मॉडल से पाँचवाँ हिस्सा कम रही।',
+          )}
       </p>
     </details>
   );
@@ -434,7 +450,7 @@ function GroundCard({
               ))}
             </div>
           )}
-          {isNow && <AirWorkings a={a} />}
+          {isNow && <AirWorkings a={a} f={f} />}
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-xs text-muted">
               {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}

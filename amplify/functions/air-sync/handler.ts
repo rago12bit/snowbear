@@ -1,5 +1,6 @@
 import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, type HourlyPoint, type Reading } from '../../../shared/air';
-import { refreshGround, type BiasState } from '../../../shared/forecast';
+import { refreshGround, stationContext, type BiasState, type StationForecast } from '../../../shared/forecast';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { decideAirAlert, type AirAlertMemory } from '../../../shared/airAlert';
 import { dataClient, listAll, must } from '../data-client';
 import { notify } from '../notify';
@@ -81,20 +82,46 @@ const recentFor = (sensorId: number) => {
   return recentCache.get(sensorId)!;
 };
 
+// The nearest monitor's next day, forecast from its own last three days by
+// Chronos-Bolt in the air-chronos function. One call per monitor per run.
+const lambda = new LambdaClient({});
+const forecastCache = new Map<number, Promise<StationForecast | null>>();
+const monitorForecast = (sensorId: number, name: string, history: HourlyPoint[]) => {
+  if (!forecastCache.has(sensorId)) {
+    forecastCache.set(
+      sensorId,
+      (async () => {
+        const fn = process.env.CHRONOS_FUNCTION;
+        const ctx = stationContext(history);
+        if (!fn || !ctx) return null;
+        const res = await lambda.send(new InvokeCommand({ FunctionName: fn, Payload: JSON.stringify({ series: [ctx.values], horizon: 24 }) }));
+        if (res.FunctionError) throw new Error(`air-chronos: ${res.FunctionError}`);
+        const body = JSON.parse(new TextDecoder().decode(res.Payload)) as { forecasts: ({ q50: number[] } | null)[] };
+        const f = body.forecasts[0];
+        return f ? { station: name, from: ctx.from, q50: f.q50 } : null;
+      })().catch((err) => {
+        console.error(`monitor forecast failed for sensor ${sensorId}`, err);
+        return null;
+      }),
+    );
+  }
+  return forecastCache.get(sensorId)!;
+};
+
 /** Nearby station readings and recent history, or nothing when stations aren't configured. */
-async function stationData(g: { lat: number; lon: number }): Promise<{ readings: Reading[]; history: HourlyPoint[] }> {
-  if (!hasStations()) return { readings: [], history: [] };
+async function stationData(g: { lat: number; lon: number }): Promise<{ readings: Reading[]; history: HourlyPoint[]; ahead: StationForecast | null }> {
+  if (!hasStations()) return { readings: [], history: [], ahead: null };
   const { results: locations } = await openaq<{ results: Location[] }>(
     `/locations?coordinates=${g.lat},${g.lon}&radius=25000&parameters_id=${PM25}&limit=8`,
   );
   const readings: Reading[] = [];
-  let nearestSensor: number | undefined;
+  const sensors: { id: number; name: string }[] = [];
   for (const loc of locations) {
     const sensor = loc.sensors.find((s) => s.parameter.id === PM25);
     if (!sensor) continue;
     const latest = (await latestFor(loc.id)).find((l) => l.sensorsId === sensor.id);
     if (!latest) continue;
-    nearestSensor ??= sensor.id;
+    sensors.push({ id: sensor.id, name: loc.name });
     const lat = loc.coordinates.latitude;
     const lon = loc.coordinates.longitude;
     readings.push({
@@ -111,7 +138,14 @@ async function stationData(g: { lat: number; lon: number }): Promise<{ readings:
   // The model at each station, so the stations can say how far off it is.
   const models = await pm25Now(readings.map((r) => ({ lat: r.lat!, lon: r.lon! }))).catch(() => readings.map(() => null));
   readings.forEach((r, i) => (r.model = models[i]));
-  return { readings, history: nearestSensor ? await hoursFor(nearestSensor) : [] };
+  const history = sensors[0] ? await hoursFor(sensors[0].id) : [];
+  // The nearest monitor with three days steady enough to forecast from.
+  let ahead: StationForecast | null = null;
+  for (const s of sensors.slice(0, 3)) {
+    ahead = await monitorForecast(s.id, s.name, s === sensors[0] ? history : await hoursFor(s.id));
+    if (ahead) break;
+  }
+  return { readings, history, ahead };
 }
 
 const parse = <T>(v: unknown): T | null => {
@@ -130,6 +164,7 @@ export const handler = async (): Promise<boolean> => {
   latestCache.clear();
   hoursCache.clear();
   recentCache.clear();
+  forecastCache.clear();
 
   const client = await dataClient();
   const grounds = await listAll((nextToken) => client.models.Ground.list({ nextToken }));
@@ -140,7 +175,7 @@ export const handler = async (): Promise<boolean> => {
       const [stations, series] = await Promise.all([
         stationData(g).catch((err) => {
           console.error(`station data failed for ground ${g.id}`, err);
-          return { readings: [] as Reading[], history: [] as HourlyPoint[] };
+          return { readings: [] as Reading[], history: [] as HourlyPoint[], ahead: null };
         }),
         pm25Forecast(g.lat, g.lon).catch((err) => {
           console.error(`forecast failed for ground ${g.id}`, err);
@@ -149,7 +184,7 @@ export const handler = async (): Promise<boolean> => {
       ]);
 
       const prevBias = parse<{ bias?: BiasState }>(g.forecast)?.bias ?? null;
-      const { assessment, forecast } = refreshGround(stations.readings, series, prevBias, now);
+      const { assessment, forecast } = refreshGround(stations.readings, series, prevBias, now, stations.ahead);
       // Tell the owner about a playable window ahead, once, or that it fell through.
       const decision = decideAirAlert(parse<AirAlertMemory>(g.alertMemory), g.name, assessment, forecast, now);
 
