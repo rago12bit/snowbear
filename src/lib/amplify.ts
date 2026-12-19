@@ -38,6 +38,11 @@ export const hasBackend = !!outputs;
 type Client = ReturnType<typeof generateClient<Schema>>;
 export const client: Client = localMode ? (createLocalClient() as unknown as Client) : generateClient<Schema>();
 export type Model<K extends keyof Schema> = Schema[K]['type'];
+/**
+ * The real backend for the few calls the sample day makes too (Ask Snowbear and
+ * read-outs): signed in through the user pool, the sample day through the API key.
+ */
+export const remote: Client | null = outputs ? generateClient<Schema>({ authMode: localMode ? 'apiKey' : 'userPool' }) : null;
 
 export async function currentUserId(): Promise<string> {
   return localMode ? LOCAL_USER : (await getCurrentUser()).userId;

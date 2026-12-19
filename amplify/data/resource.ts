@@ -2,6 +2,7 @@ import { a, defineData, type ClientSchema } from '@aws-amplify/backend';
 import { fogCheck } from '../functions/fog-check/resource';
 import { airSync } from '../functions/air-sync/resource';
 import { shelterSync } from '../functions/shelter-sync/resource';
+import { assistant } from '../functions/assistant/resource';
 
 const schema = a
   .schema({
@@ -180,6 +181,23 @@ const schema = a
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(airSync)),
 
+    // Ask Snowbear: a question answered from facts the app has worked out
+    // (Fact[] from shared/assistant.ts, as JSON), worded by a model and checked.
+    // Open to the sample day through the API key; inputs are capped in the handler.
+    ask: a
+      .query()
+      .arguments({ question: a.string().required(), facts: a.json().required() })
+      .returns(a.json())
+      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
+      .handler(a.handler.function(assistant)),
+    // Text read out by Amazon Polly, as base64 MP3.
+    speak: a
+      .query()
+      .arguments({ text: a.string().required(), lang: a.string() })
+      .returns(a.string())
+      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
+      .handler(a.handler.function(assistant)),
+
     // Claims go through a conditional write so two volunteers can't take the same bundle.
     claimBundle: a
       .mutation()
@@ -214,5 +232,9 @@ export type Schema = ClientSchema<typeof schema>;
 
 export const data = defineData({
   schema,
-  authorizationModes: { defaultAuthorizationMode: 'userPool' },
+  authorizationModes: {
+    defaultAuthorizationMode: 'userPool',
+    // Only for the sample day's questions and read-outs; nothing else allows it.
+    apiKeyAuthorizationMode: { expiresInDays: 60 },
+  },
 });
