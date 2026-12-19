@@ -1,12 +1,12 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { Duration, Stack } from 'aws-cdk-lib';
-import { Architecture, DockerImageCode, DockerImageFunction } from 'aws-cdk-lib/aws-lambda';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { Architecture, CfnFunction, DockerImageCode, DockerImageFunction } from 'aws-cdk-lib/aws-lambda';
 import { Platform } from 'aws-cdk-lib/aws-ecr-assets';
 import { fileURLToPath } from 'node:url';
 import { Alarm, AlarmStatusWidget, ComparisonOperator, Dashboard, GraphWidget, TextWidget, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
-import { FilterPattern, LogGroup, MetricFilter } from 'aws-cdk-lib/aws-logs';
+import { FilterPattern, LogGroup, MetricFilter, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { auth } from './auth/resource';
@@ -16,8 +16,9 @@ import { airSync } from './functions/air-sync/resource';
 import { shelterSync } from './functions/shelter-sync/resource';
 import { assistant } from './functions/assistant/resource';
 import { roads } from './functions/roads/resource';
+import { claimSweep } from './functions/claim-sweep/resource';
 
-const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads });
+const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads, claimSweep });
 
 // Road times on the Blanket Run come from Amazon Location's routes.
 backend.roads.resources.lambda.addToRolePolicy(
@@ -77,12 +78,17 @@ const jobs: { name: string; fn: IFunction; everyMin: number; loggedErrorsPerHour
   { name: 'fog-check', fn: backend.fogCheck.resources.lambda, everyMin: 5, loggedErrorsPerHour: 6 },
   { name: 'air-sync', fn: airLambda, everyMin: 30, loggedErrorsPerHour: 4 },
   { name: 'shelter-sync', fn: backend.shelterSync.resources.lambda, everyMin: 360, loggedErrorsPerHour: 3 },
+  { name: 'claim-sweep', fn: backend.claimSweep.resources.lambda, everyMin: 15, loggedErrorsPerHour: 3 },
 ];
 const alarmList: Alarm[] = [];
 const widgets: GraphWidget[] = [];
 for (const job of jobs) {
+  // Each job logs to a group made with it, so the error filter has something to
+  // attach to on a fresh deployment, before the job has ever run.
+  const logGroup = new LogGroup(ops, `${job.name}-log-group`, { retention: RetentionDays.ONE_MONTH, removalPolicy: RemovalPolicy.DESTROY });
+  (job.fn.node.defaultChild as CfnFunction).loggingConfig = { logGroup: logGroup.logGroupName, logFormat: 'Text' };
   const logged = new MetricFilter(ops, `${job.name}-logged-errors`, {
-    logGroup: LogGroup.fromLogGroupName(ops, `${job.name}-logs`, `/aws/lambda/${job.fn.functionName}`),
+    logGroup,
     filterPattern: FilterPattern.anyTerm('ERROR'),
     metricNamespace: NS,
     metricName: `${job.name}-logged-errors`,
@@ -120,7 +126,7 @@ for (const job of jobs) {
   widgets.push(
     new GraphWidget({
       title: job.name,
-      width: 8,
+      width: 24 / jobs.length,
       left: [job.fn.metricInvocations({ period: Duration.minutes(30), statistic: 'Sum', label: 'runs' })],
       right: [job.fn.metricErrors({ period: Duration.minutes(30), statistic: 'Sum', label: 'failed runs' }), logged.with({ period: Duration.minutes(30), label: 'logged errors' })],
     }),
@@ -142,7 +148,7 @@ new Dashboard(ops, 'JobsDashboard', {
   // One per deployment: the hosted branch, or the developer sandbox.
   dashboardName: `snowbear-jobs-${process.env.AWS_BRANCH ?? 'sandbox'}`,
   widgets: [
-    [new TextWidget({ markdown: '## Snowbear background jobs\nFog check every 5 min, air every 30 min, night shelters every 6 h; the air job asks Chronos-Bolt for each monitor.', width: 24, height: 2 })],
+    [new TextWidget({ markdown: '## Snowbear background jobs\nFog check every 5 min, air every 30 min, night shelters every 6 h, lapsed pickups every 15 min; the air job asks Chronos-Bolt for each monitor.', width: 24, height: 2 })],
     [new AlarmStatusWidget({ title: 'Alarms', alarms: alarmList, width: 24, height: 4 })],
     widgets,
     [

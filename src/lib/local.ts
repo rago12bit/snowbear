@@ -5,7 +5,8 @@
 import { assessConnection, decideAlert, type AlertMemory, type Leg } from '../../shared/fog';
 import { crowdDelay, withCrowd } from '../../shared/crowd';
 import { decideAirAlert, type AirAlertMemory } from '../../shared/airAlert';
-import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, type Reading } from '../../shared/air';
+import { CLAIM_HOLD_H, isLapsed } from '../../shared/relief';
+import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, stuckHours, type Reading } from '../../shared/air';
 import { refreshGround, type BiasState, type FogPoint, type StationForecast } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
 
@@ -127,13 +128,15 @@ function checkTrips() {
 
 // Stations around Delhi, reading the sample day's smog with their own quirks
 // (Anand Vihar runs hot), one of them stale.
-const STATIONS = [
+const STATIONS: { id: string; name: string; lat: number; lon: number; k: number; ageMin: number; stuckAt?: number; stuckFor?: number }[] = [
   { id: 's1', name: 'Anand Vihar', lat: 28.6469, lon: 77.3164, k: 1.25, ageMin: 20 },
   { id: 's2', name: 'ITO', lat: 28.6286, lon: 77.2411, k: 1.08, ageMin: 35 },
   { id: 's3', name: 'Lodhi Road', lat: 28.5918, lon: 77.2273, k: 0.96, ageMin: 15 },
   { id: 's4', name: 'Dwarka Sec 8', lat: 28.5710, lon: 77.0719, k: 1.02, ageMin: 70 },
   { id: 's5', name: 'North Campus', lat: 28.6573, lon: 77.1586, k: 1.04, ageMin: 50 },
   { id: 's6', name: 'Okhla Ph 2', lat: 28.5308, lon: 77.2713, k: 1.12, ageMin: 400 },
+  // Stuck: the same 154 every hour for the last 9, as a jammed sensor reports.
+  { id: 's7', name: 'Sri Aurobindo Marg', lat: 28.5531, lon: 77.2063, k: 1, ageMin: 25, stuckAt: 154, stuckFor: 9 },
 ];
 
 function refreshAir() {
@@ -141,14 +144,17 @@ function refreshAir() {
     const readings: Reading[] = STATIONS.map((s) => {
       const measured = Date.now() - s.ageMin * 60_000;
       // The station's last 12 hours, for its NowCast.
+      const at = (when: number, i: number) => (s.stuckAt != null && i < (s.stuckFor ?? 0) ? s.stuckAt : Math.round(sampleAir(s.lat, s.lon, when) * s.k));
       const hours = Array.from({ length: 12 }, (_, i) => {
         const when = measured - (i + 1) * 3_600_000;
-        return { at: new Date(when).toISOString(), pm25: Math.round(sampleAir(s.lat, s.lon, when + 3_600_000) * s.k) };
+        return { at: new Date(when).toISOString(), pm25: at(when + 3_600_000, i + 1) };
       });
+      const latest = at(measured, 0);
       return {
         stationId: s.id,
         stationName: s.name,
-        pm25: Math.round(sampleAir(s.lat, s.lon, measured) * s.k),
+        stuckH: stuckHours([{ at: new Date(measured).toISOString(), pm25: latest }, ...hours]),
+        pm25: latest,
         distanceKm: haversineKm({ lat: g.lat, lon: g.lon }, s),
         measuredAt: new Date(measured).toISOString(),
         lat: s.lat,
@@ -171,7 +177,7 @@ function refreshAir() {
     // The nearest fresh monitor's next day. Chronos-Bolt runs in the cloud; on
     // the sample day the scripted smog, read through that monitor's quirk,
     // stands in for it.
-    const near = readings.filter((r) => r.stationId !== 's6').sort((a, b) => a.distanceKm - b.distanceKm)[0];
+    const near = readings.filter((r) => r.stationId !== 's6' && STATIONS.find((x) => x.id === r.stationId)?.stuckAt == null).sort((a, b) => a.distanceKm - b.distanceKm)[0];
     const s = near && STATIONS.find((x) => x.id === near.stationId)!;
     const from = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const ahead: StationForecast | null = s
@@ -201,6 +207,25 @@ function claimBundle({ bundleId, needId, claimedFor }: { bundleId: string; needI
     data: patch('Bundle', { id: bundleId, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: now(), needId: needId ?? null, claimedFor: claimedFor ?? null }),
     errors: undefined,
   };
+}
+
+/** The claim sweep, as the scheduled job runs it: lapsed claims go back, and their volunteer is told. */
+function sweepClaims() {
+  const names: Record<string, string> = { blanket: 'blankets', jacket: 'jackets', sweater: 'sweaters', socks: 'pairs of socks', cap: 'caps', other: 'items' };
+  for (const b of table('Bundle').filter((r) => isLapsed(r.status, r.claimedAt))) {
+    // patch() changes the row in place: note who held it first.
+    const heldBy = b.claimedBy;
+    patch('Bundle', { id: b.id, status: 'AVAILABLE', claimedBy: null, claimedAt: null, needId: null, claimedFor: null });
+    if (heldBy !== LOCAL_USER) continue;
+    const point = table('CollectionPoint').find((p) => p.id === b.pointId);
+    insert('Alert', {
+      source: 'relief',
+      title: 'Your pickup went back for others',
+      body: `${b.quantity} ${names[b.kind] ?? 'items'} at ${point?.name ?? 'the collection point'} weren't marked delivered within ${CLAIM_HOLD_H} hours, so other volunteers can take them now. Claim them again if you still have them.`,
+      refId: b.id,
+      read: false,
+    });
+  }
 }
 
 function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: boolean }) {
@@ -283,6 +308,9 @@ function seed() {
   insert('Bundle', { pointId: p2.id, kind: 'socks', quantity: 40, status: 'CLAIMED', claimedBy: 'another-volunteer', claimedAt: at(-30) });
   insert('Bundle', { pointId: p3.id, kind: 'cap', quantity: 30, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 20, status: 'DELIVERED', claimedBy: 'another-volunteer' });
+  // Claimed this afternoon and never delivered: the sweep hands it back.
+  insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 10, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: at(-200) });
+  sweepClaims();
 
   checkTrips();
   // The fog alerts went out when the latest word on the first train came in.
@@ -310,6 +338,7 @@ function seed() {
 
 export function createLocalClient() {
   seed();
+  setInterval(sweepClaims, 60_000);
   const models = new Proxy({} as Record<string, ReturnType<typeof model>>, {
     get: (cache, name: string) => (cache[name] ??= model(name)),
   });
@@ -322,6 +351,11 @@ export function createLocalClient() {
     mutations: {
       claimBundle: async (args: { bundleId: string; needId?: string; claimedFor?: number }) => claimBundle(args),
       releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
+      holdBundle: async ({ bundleId }: { bundleId: string }) => {
+        const b = table('Bundle').find((r) => r.id === bundleId);
+        if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) return { data: null, errors: [{ message: 'You are no longer holding this bundle.' }] };
+        return { data: patch('Bundle', { id: bundleId, claimedAt: now() }), errors: undefined };
+      },
       retargetBundle: async ({ bundleId, needId, claimedFor }: { bundleId: string; needId: string; claimedFor?: number }) => {
         const b = table('Bundle').find((r) => r.id === bundleId);
         if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) return { data: null, errors: [{ message: 'You are not holding this bundle.' }] };

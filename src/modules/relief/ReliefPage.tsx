@@ -1,13 +1,13 @@
 import { Loading, OfflineNote, type LiveStatus } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, Clock, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Phone, QrCode, Search, Truck, Undo2 } from 'lucide-react';
 import { haversineKm } from '../../../shared/air';
-import { checkPickup, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
+import { CLAIM_HOLD_H, checkPickup, heldUntil, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Line, type Pin } from '../../lib/MapView';
 import type { PageProps } from '../../lib/nav';
-import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL } from '../../lib/ui';
+import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, cx } from '../../lib/ui';
 import { useRoads, useTonightLows, type Cold, type Road } from './extras';
 import { Poster } from './Poster';
 import {
@@ -109,6 +109,7 @@ export function ReliefPage(_: PageProps) {
   };
   const claim = (id: string, needId?: string, claimedFor?: number) => act(() => client.mutations.claimBundle({ bundleId: id, needId, claimedFor }));
   const release = (id: string, delivered = false) => act(() => client.mutations.releaseBundle({ bundleId: id, delivered }));
+  const hold = (id: string) => act(() => client.mutations.holdBundle({ bundleId: id }));
   const retarget = (id: string, needId: string, claimedFor?: number) => act(() => client.mutations.retargetBundle({ bundleId: id, needId, claimedFor }));
 
   const go = (m: Mode) => {
@@ -239,6 +240,7 @@ export function ReliefPage(_: PageProps) {
     act,
     claim,
     release,
+    hold,
     isMine,
     setPosterFor,
     helpline: official?.helpline,
@@ -332,6 +334,7 @@ interface Ctx {
   act: (fn: () => Promise<{ errors?: unknown }>) => Promise<boolean>;
   claim: (id: string, needId?: string, claimedFor?: number) => Promise<boolean>;
   release: (id: string, delivered?: boolean) => Promise<boolean>;
+  hold: (id: string) => Promise<boolean>;
   isMine: (owner?: string | null) => boolean;
   setPosterFor: (p: Point) => void;
   helpline?: { tollFree: string; whatsapp: string; controlRoom: string[] };
@@ -763,6 +766,7 @@ function DeliverFlow({
               </Li>
               <Li n={3}>Hand them to the caretaker, ask for a donation slip, then mark it delivered.</Li>
             </ol>
+            {b.claimedAt && <HeldUntil at={b.claimedAt} onHold={() => ctx.hold(b.id)} />}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button onClick={() => ctx.release(b.id, true)}>
                 <CheckCircle2 size={16} /> Delivered
@@ -870,6 +874,36 @@ function Reroute({ ctx, bundle, to }: { ctx: Ctx; bundle: Bundle; to?: AnyShelte
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** How long a claim is held for this volunteer, and a way to say they're still on it. */
+function HeldUntil({ at, onHold }: { at: string; onHold: () => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false);
+  const until = heldUntil(at);
+  const soon = until - Date.now() < 30 * 60_000;
+  const clock = new Date(until).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+  return (
+    <div className={cx('mt-3 rounded-xl px-3 py-2 text-sm', soon ? 'bg-sodium/15' : 'bg-frost')}>
+      <p className="flex items-start gap-1.5">
+        <Clock size={14} className="mt-0.5 shrink-0 text-ice-deep" aria-hidden />
+        <span>
+          Held for you until <b>{clock}</b>. If it isn't marked delivered by then, it goes back for other volunteers.
+        </span>
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await onHold();
+          setBusy(false);
+        }}
+        className="mt-1 min-h-9 font-medium text-ice-deep underline underline-offset-4 disabled:opacity-60"
+      >
+        {busy ? 'Holding…' : `Still on it: hold for ${CLAIM_HOLD_H} more hours`}
+      </button>
     </div>
   );
 }

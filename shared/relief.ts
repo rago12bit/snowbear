@@ -356,3 +356,23 @@ export function rerouteOptions(bundle: Bundle, needs: Need[], bundles: Bundle[],
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, limit);
 }
+
+// ---------- Claims that lapse ----------
+//
+// A claimed bundle is held for the volunteer who claimed it. One who forgets
+// would otherwise keep blankets off everyone's list all night, so a claim not
+// delivered within CLAIM_HOLD_H goes back for others, unless the volunteer
+// says they're still on it, which holds it again from then.
+
+export const CLAIM_HOLD_H = 3;
+
+/** When a claim made (or last held) at this time lapses, in ms. */
+export const heldUntil = (claimedAt: string) => Date.parse(claimedAt) + CLAIM_HOLD_H * 3_600_000;
+
+/** Whether a claim's hold has run out. */
+export const isLapsed = (status: unknown, claimedAt: unknown, now = Date.now()) => status === 'CLAIMED' && typeof claimedAt === 'string' && heldUntil(claimedAt) <= now;
+
+/** Claimed bundles whose hold has run out. */
+export function lapsedClaims<T extends { status?: string | null; claimedAt?: string | null }>(bundles: T[], now = Date.now()): T[] {
+  return bundles.filter((b) => isLapsed(b.status, b.claimedAt, now));
+}

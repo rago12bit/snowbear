@@ -14,6 +14,8 @@ export interface Reading {
   nowcast?: number | null;
   /** The CAMS model's PM2.5 at the station for the same hour. */
   model?: number | null;
+  /** How many hours in a row, to its latest, the station has reported exactly the same value. */
+  stuckH?: number | null;
 }
 
 export type Confidence = 'high' | 'medium' | 'low';
@@ -53,6 +55,8 @@ export interface GroundAssessment {
   freshestAgeMin: number | null;
   stationsUsed: number;
   note: string;
+  /** Stations near enough that were left out, and why. */
+  leftOut?: { name: string; pm25: number; hours: number }[];
 }
 
 export type Category = 'Good' | 'Satisfactory' | 'Moderate' | 'Poor' | 'Very poor' | 'Severe';
@@ -112,6 +116,27 @@ export function hourlyFromMeasurements(points: { start: string; value: number }[
   return [...buckets.entries()]
     .sort((a, b) => b[0] - a[0])
     .map(([hour, vals]) => ({ at: new Date(hour).toISOString(), pm25: Math.round((vals.reduce((x, y) => x + y, 0) / vals.length) * 10) / 10 }));
+}
+
+/**
+ * A working monitor's hourly PM2.5 moves; one that repeats exactly the same
+ * value hour after hour is stuck (a jammed sensor or a frozen feed). This many
+ * identical hours in a row and it is left out.
+ */
+export const STUCK_H = 6;
+
+/** How many hours in a row, back from the newest, a station's hourly value has stayed exactly the same. */
+export function stuckHours(hours: HourlyPoint[]): number {
+  const sorted = [...hours].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  if (!sorted.length) return 0;
+  let n = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    // Consecutive hours only: a gap ends the run.
+    if (Date.parse(sorted[i - 1].at) - Date.parse(sorted[i].at) > 3_600_000 + 60_000) break;
+    if (Math.abs(sorted[i].pm25 - sorted[0].pm25) > 0.05) break;
+    n++;
+  }
+  return n;
 }
 
 /** NowCast as of a station's latest measurement: the hour it falls in counts as the current one. */
@@ -205,7 +230,10 @@ const MODEL_ONLY_VAR = NUGGET + SILL + NO_PRIOR.p;
 export function assessGround(readings: Reading[], now = new Date(), modelHere?: number | null, prior: BiasPrior = NO_PRIOR): GroundAssessment {
   const ageH = (r: Reading) => Math.max(0, (now.getTime() - Date.parse(r.measuredAt)) / 3_600_000);
   const value = (r: Reading) => r.nowcast ?? r.pm25;
-  const usable = readings.filter((r) => Number.isFinite(value(r)) && value(r) > 0 && r.distanceKm <= MAX_KM && ageH(r) <= MAX_AGE_H);
+  const near = readings.filter((r) => Number.isFinite(value(r)) && value(r) > 0 && r.distanceKm <= MAX_KM && ageH(r) <= MAX_AGE_H);
+  const stuck = (r: Reading) => (r.stuckH ?? 0) >= STUCK_H;
+  const usable = near.filter((r) => !stuck(r));
+  const leftOut = near.filter(stuck).map((r) => ({ name: r.stationName, pm25: Math.round(r.pm25), hours: r.stuckH! }));
   const haveModel = modelHere != null && modelHere > 0;
   // Krige the model's error where the model is known at every station; otherwise krige the readings.
   const withModel = haveModel && usable.length > 0 && usable.every((r) => r.model != null && r.model > 0);
@@ -214,6 +242,7 @@ export function assessGround(readings: Reading[], now = new Date(), modelHere?: 
     nearestKm: usable.length ? Math.min(...usable.map((r) => r.distanceKm)) : null,
     freshestAgeMin: usable.length ? Math.round(Math.min(...usable.map((r) => ageH(r) * 60))) : null,
     stationsUsed: usable.length,
+    ...(leftOut.length ? { leftOut } : {}),
   };
 
   let center: number; // log-scale estimate

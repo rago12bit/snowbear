@@ -4,6 +4,7 @@ import { airSync } from '../functions/air-sync/resource';
 import { shelterSync } from '../functions/shelter-sync/resource';
 import { assistant } from '../functions/assistant/resource';
 import { roads } from '../functions/roads/resource';
+import { claimSweep } from '../functions/claim-sweep/resource';
 
 const schema = a
   .schema({
@@ -227,6 +228,13 @@ const schema = a
         a.handler.custom({ dataSource: a.ref('Bundle'), entry: './releaseBundle.js' }),
         a.handler.custom({ dataSource: a.ref('Need'), entry: './fulfilNeed.js' }),
       ]),
+    // The volunteer holding a claim is still on it: hold it again from now.
+    holdBundle: a
+      .mutation()
+      .arguments({ bundleId: a.id().required() })
+      .returns(a.ref('Bundle'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './holdBundle.js' })),
     retargetBundle: a
       .mutation()
       .arguments({ bundleId: a.id().required(), needId: a.id().required(), claimedFor: a.integer() })
@@ -238,6 +246,7 @@ const schema = a
     allow.resource(fogCheck),
     allow.resource(airSync),
     allow.resource(shelterSync),
+    allow.resource(claimSweep),
   ]);
 
 export type Schema = ClientSchema<typeof schema>;
