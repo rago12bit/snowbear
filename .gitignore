@@ -10,3 +10,4 @@ amplifyconfiguration*
 
 # Backtest data and results
 scripts/chronos/*.json
+__pycache__/
