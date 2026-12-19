@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { I18n } from 'aws-amplify/utils';
 import { signOut } from 'aws-amplify/auth';
 import { useAuthState } from './lib/auth';
+import { clearSaved } from './lib/live';
 import { ArrowLeft, HandHeart, LogOut, Map as MapIcon, Snowflake, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { demoMode, hasBackend, leaveDemo, localMode } from './lib/amplify';
 import { Landing } from './Landing';
@@ -60,6 +61,8 @@ function Gate() {
         account={auth.account}
         onSignOut={() => {
           setSigningIn(false);
+          // What this account's lists left on the phone goes with it.
+          clearSaved();
           void signOut();
         }}
       />
