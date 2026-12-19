@@ -3,6 +3,7 @@ import { fogCheck } from '../functions/fog-check/resource';
 import { airSync } from '../functions/air-sync/resource';
 import { shelterSync } from '../functions/shelter-sync/resource';
 import { assistant } from '../functions/assistant/resource';
+import { roads } from '../functions/roads/resource';
 
 const schema = a
   .schema({
@@ -199,6 +200,15 @@ const schema = a
       .returns(a.string())
       .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
       .handler(a.handler.function(assistant)),
+
+    // Driving routes with traffic from Amazon Location, for up to 12 pairs
+    // ({ id, from: {lat, lon}, to: {lat, lon} }[] as JSON). Returns { [id]: Road }.
+    roads: a
+      .query()
+      .arguments({ pairs: a.json().required() })
+      .returns(a.json())
+      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
+      .handler(a.handler.function(roads)),
 
     // Claims go through a conditional write so two volunteers can't take the same bundle.
     claimBundle: a

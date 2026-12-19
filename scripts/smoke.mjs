@@ -130,7 +130,8 @@ const checks = [
     await press(/chance clean/);
     const after = charts();
     expect(after[0] !== before[0] && after.slice(1).join() === before.slice(1).join(), 'charts moved together');
-    await press(/^Back to now$/);
+    // A window that starts this hour leaves the chart at now: nothing to go back from.
+    if ($$('button').some((b) => /^Back to now$/.test(b.textContent.trim()))) await press(/^Back to now$/);
     return 'ok';`)],
   ['Air: tap the map for a reading', async () => {
     await mouse(520, 320);

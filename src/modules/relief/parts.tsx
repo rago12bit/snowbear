@@ -3,7 +3,7 @@ import { BedDouble, Building2, ChevronLeft, MapPinned, MessageCircle, Minus, Nav
 import type { ItemKind } from '../../../shared/relief';
 import { SIGNAL, clock, cx } from '../../lib/ui';
 import { coldLevel } from '../../../shared/relief';
-import { KINDS, KIND_LABEL, WHO_LABEL, bedsTonight, directionsTo, plural, tel, typeLabel, useShelterNights, whoFor, type AnyShelter } from './data';
+import { KINDS, KIND_LABEL, STALE_NIGHTS, WHO_LABEL, bedsTonight, directionsTo, lastCount, nightLabel, plural, tel, typeLabel, useShelterNights, whoFor, type AnyShelter } from './data';
 import { coldTone, type Cold, type Road } from './extras';
 
 /** "Step 2 of 3", with the steps as dots. */
@@ -224,6 +224,7 @@ export function ShelterDetail({
   actions,
   helpline,
   updated,
+  dates,
 }: {
   shelter: AnyShelter;
   asks: { id: string; kind: ItemKind; left: number }[];
@@ -235,13 +236,18 @@ export function ShelterDetail({
   actions?: ReactNode;
   helpline?: string;
   updated?: string | null;
+  dates?: string[];
 }) {
   const o = shelter.official;
+  const count = o ? lastCount(o, dates) : null;
+  // An old count says little about tonight: no odds from it.
+  const stale = !!count && count.nightsBehind >= STALE_NIGHTS;
   // The longer record the shelter job keeps, when it has more than DUSIB's week: the last two weeks of it.
   const kept = useShelterNights(o?.code);
   const longer = kept && kept.length > (o?.nights?.filter((n) => n != null).length ?? 0) ? kept.slice(-14) : null;
   const series = longer ? longer.map((n) => n.guests) : o?.nights;
-  const odds = o ? bedsTonight(o, cold?.low, series) : null;
+  const odds = o && !stale ? bedsTonight(o, cold?.low, series) : null;
+  const nightDates = longer ? longer.map((n) => n.date) : dates?.length === o?.nights?.length ? dates : undefined;
   const who = o ? whoFor(o.purpose, o.name) : null;
   const TypeIcon = o?.type === 'TENT' ? Tent : Building2;
 
@@ -284,13 +290,26 @@ export function ShelterDetail({
             {odds ? (
               <b style={{ color: SIGNAL[odds.chance >= 0.8 ? 'safe' : odds.chance >= 0.4 ? 'tight' : 'missed'] }}>{chanceText(odds.chance)} chance of a bed tonight</b>
             ) : (
-              <span className="text-muted">Occupancy not reported</span>
+              <span className="text-muted">{stale ? 'Too old to judge tonight' : 'Occupancy not reported'}</span>
             )}
           </div>
+          {o.nights && (
+            <p className="mt-1 text-xs text-muted">
+              {!count
+                ? "DUSIB hasn't reported a count for this shelter this week."
+                : count.nightsBehind === 0
+                  ? `Last count: ${count.guests} guests on the night of ${count.date ? nightLabel(count.date) : 'the latest report'}.`
+                  : `Not reported since ${count.date ? `the night of ${nightLabel(count.date)}` : `${count.nightsBehind + 1} nights ago`}, when ${count.guests} guests slept here.${stale ? ' Call before going.' : ''}`}
+            </p>
+          )}
           {series && series.some((n) => n != null) && (
             <div className="mt-2.5 flex h-10 items-end gap-1" role="img" aria-label={`Guests on each of the last ${series.length} nights`}>
               {series.map((n, i) => (
-                <div key={i} className="flex flex-1 flex-col items-center justify-end" title={n == null ? 'Not reported' : `${n} of ${o.capacity}`}>
+                <div
+                  key={i}
+                  className="flex flex-1 flex-col items-center justify-end"
+                  title={`${nightDates?.[i] ? `${nightLabel(nightDates[i])}: ` : ''}${n == null ? 'not reported' : `${n} of ${o.capacity}`}`}
+                >
                   <div
                     className="w-full rounded-t-[3px]"
                     style={{

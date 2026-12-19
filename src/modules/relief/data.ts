@@ -38,6 +38,8 @@ export interface OfficialShelter {
 export interface OfficialData {
   source: string;
   reportUpdated: string | null;
+  /** The nights the seven counts are for, oldest first (YYYY-MM-DD). */
+  dates?: string[];
   helpline: { tollFree: string; whatsapp: string; controlRoom: string[] };
   shelters: OfficialShelter[];
 }
@@ -162,6 +164,23 @@ export const plural = (n: number, kind: string) => `${n} ${kind === 'socks' ? (n
 /** Beds that were empty last night, a fair guess at tonight. */
 /** Chance of a bed tonight from the last nights and tonight's low. */
 export const bedsTonight = (s: OfficialShelter, low?: number, nights?: (number | null)[]) => bedOdds(s.capacity, nights ?? s.nights, s.lastNight, low);
+
+/** A night, as "17 Dec". */
+export const nightLabel = (date: string) => new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+/**
+ * A shelter's latest count and the night it's for, and how many of the
+ * report's nights have passed since (0: the newest night in the report).
+ * A night DUSIB didn't report is unknown, never zero.
+ */
+export function lastCount(s: OfficialShelter, dates?: string[]): { guests: number; date: string | null; nightsBehind: number } | null {
+  const nights = s.nights ?? [];
+  const i = nights.map((n) => n != null).lastIndexOf(true);
+  if (i < 0) return null;
+  return { guests: nights[i]!, date: dates?.length === nights.length ? dates[i] : null, nightsBehind: nights.length - 1 - i };
+}
+/** A count this many report nights old no longer says much about tonight. */
+export const STALE_NIGHTS = 2;
 
 /**
  * Every night the shelter job has kept for a shelter, by date, when it's

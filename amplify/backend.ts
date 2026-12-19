@@ -15,8 +15,17 @@ import { fogCheck } from './functions/fog-check/resource';
 import { airSync } from './functions/air-sync/resource';
 import { shelterSync } from './functions/shelter-sync/resource';
 import { assistant } from './functions/assistant/resource';
+import { roads } from './functions/roads/resource';
 
-const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant });
+const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads });
+
+// Road times on the Blanket Run come from Amazon Location's routes.
+backend.roads.resources.lambda.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['geo-routes:CalculateRoutes'],
+    resources: [`arn:aws:geo-routes:${Stack.of(backend.roads.resources.lambda).region}::provider/default`],
+  }),
+);
 
 // Ask Snowbear words answers with Claude on Bedrock and reads them out with Polly.
 const assistantLambda = backend.assistant.resources.lambda;
