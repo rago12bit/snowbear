@@ -1,3 +1,4 @@
+import { suggestedChangeMin } from '../../../shared/journey';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ClipboardPaste, PencilLine, X } from 'lucide-react';
 import { client, errorText } from '../../lib/amplify';
@@ -256,7 +257,14 @@ export function NewTripForm({ onDone }: { onDone: () => void }) {
                 after={first ? Date.parse(first.arr) : undefined}
               />
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t('Time you need to change platforms', 'प्लेटफ़ॉर्म बदलने में लगने वाला समय')}>
+                <Field
+                  label={t('Time you need to change platforms', 'प्लेटफ़ॉर्म बदलने में लगने वाला समय')}
+                  hint={
+                    first?.to && suggestedChangeMin(first.to) && transfer < suggestedChangeMin(first.to)!
+                      ? t(`${first.to} is a big station: allow at least ${suggestedChangeMin(first.to)} minutes.`, `${first.to} बड़ा स्टेशन है: कम से कम ${suggestedChangeMin(first.to)} मिनट रखें।`)
+                      : undefined
+                  }
+                >
                   <Select
                     value={transfer}
                     onChange={setTransfer}

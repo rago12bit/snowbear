@@ -19,6 +19,7 @@ import { legRows, useRailPaths } from '../../lib/rail';
 import { Headline, MapSheet, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
+import { CalendarButton, HelpOnTrain, LastWeek, LaterTrains, OvernightHelp, PickupTime, RefundNote, SignalNote, journeyEnd } from './TripExtras';
 import type { PageProps } from '../../lib/nav';
 import { Button, Empty, ErrorNote, SIGNAL, clock, cx } from '../../lib/ui';
 import { FOG_HI, agoT, useT, type T } from '../../lib/i18n';
@@ -38,7 +39,7 @@ export const FOG_COLOR = {
 
 const metres = (m: number) => (m >= 10_000 ? '10 km+' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
-export function FogPage(_: PageProps) {
+export function FogPage({ goTo }: PageProps) {
   const t = useT();
   const { items: trips, status, retry, savedAt } = useLive<Trip>(() => client.models.Trip.observeQuery(), () => client.models.Trip.list({ limit: 1 }), 'trips');
   const [checking, setChecking] = useState(false);
@@ -173,6 +174,8 @@ export function FogPage(_: PageProps) {
         {t('Two trains, one change. Know early if fog will cost you the connection.', 'दो ट्रेनें, एक बदलाव। पहले से जानिए कि कोहरे से कनेक्शन तो नहीं छूटेगा।')}
       </p>
 
+      <SignalNote />
+
       {!localMode && active.length > 0 && (
         <AlertSwitch about={t("A notification when a connection gets tight, even with the app closed. Checked every 5 minutes; a blip doesn't count.", 'कनेक्शन तंग होने पर नोटिफ़िकेशन, ऐप बंद होने पर भी।')} />
       )}
@@ -182,7 +185,7 @@ export function FogPage(_: PageProps) {
         {status === 'loading' && active.length === 0 && <Loading what="journeys" />}
         {status === 'ready' && active.length === 0 && !adding && <Empty>{t("No journeys yet. Add the two trains you're taking.", 'अभी कोई यात्रा नहीं। अपनी दोनों ट्रेनें जोड़ें।')}</Empty>}
         {active.map(({ trip, live }) => (
-          <TripBoard key={trip.id} trip={trip} live={live} riders={riders} />
+          <TripBoard key={trip.id} trip={trip} live={live} riders={riders} places={places} onShelters={() => goTo('relief')} />
         ))}
       </div>
 
@@ -436,7 +439,19 @@ function JourneySpine({ trip, live }: { trip: Trip; live: ConnectionAssessment }
   );
 }
 
-function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessment; riders: Riders }) {
+function TripBoard({
+  trip,
+  live,
+  riders,
+  places,
+  onShelters,
+}: {
+  trip: Trip;
+  live: ConnectionAssessment;
+  riders: Riders;
+  places: Record<string, { lat: number; lon: number } | null | undefined>;
+  onShelters: () => void;
+}) {
   const t = useT();
   const [preview, setPreview] = useState<number | null>(null);
   const [ntesCopied, setNtesCopied] = useState(false);
@@ -519,6 +534,8 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         sub={v.sub}
       />
       <JourneySpine trip={trip} live={shown} />
+      <LaterTrains trip={trip} live={shown} />
+      <OvernightHelp trip={trip} live={shown} station={places[trip.first.to] ?? undefined} onShelters={onShelters} />
 
       {/* The thing a rider does most, so it sits right under the verdict. */}
       <div className="mt-4">
@@ -538,6 +555,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
           onChange={setPreview}
           onReport={report}
         />
+        <RefundNote trip={trip} delayMin={preview ?? assessedFirst.delayMin ?? 0} />
         <OnTrain trip={trip} onFix={(late) => report(late, true)} />
         <RidersNote
           trainNo={trip.first.trainNo}
@@ -549,6 +567,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
         {second && othersSecond && (
           <RidersNote trainNo={second.trainNo} others={othersSecond} inUse={toInput(trip, riders.apply).second?.delayUpdatedAt !== (second.delayUpdatedAt ?? undefined)} connection />
         )}
+        <LastWeek trainNo={trip.first.trainNo} />
         <p className="mt-1.5 text-xs text-muted">
           {t(
             'Indian Railways has no public live feed, so riders keep each other posted: your report reaches everyone tracking this train.',
@@ -589,7 +608,11 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
       )}
 
 
+      <PickupTime trip={trip} live={shown} station={places[journeyEnd(trip, shown).place] ?? undefined} />
+      <HelpOnTrain />
+
       <div className="mt-4 flex flex-wrap gap-2">
+        <CalendarButton trip={trip} live={shown} />
         <a
           className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
           href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}

@@ -94,6 +94,8 @@ export function FieldLayer(props: FieldLayerProps) {
       DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, s.x, s.y);
+      // A hidden tab's map has no size yet: nothing to draw until it shows.
+      if (s.x <= 0 || s.y <= 0) return;
 
       if (points.length && color) {
         const cw = Math.ceil(s.x / CELL);

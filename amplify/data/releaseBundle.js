@@ -4,14 +4,16 @@ import { util } from '@aws-appsync/utils';
 export function request(ctx) {
   const delivered = ctx.args.delivered === true;
   const now = util.time.nowISO8601();
+  // The donation slip's number, when the volunteer noted it.
+  const slip = delivered && ctx.args.slip ? `${ctx.args.slip}`.slice(0, 40) : null;
   return {
     operation: 'UpdateItem',
     key: util.dynamodb.toMapValues({ id: ctx.args.bundleId }),
     update: delivered
       ? {
-          expression: 'SET #status = :next, updatedAt = :now',
+          expression: slip ? 'SET #status = :next, updatedAt = :now, slip = :slip' : 'SET #status = :next, updatedAt = :now',
           expressionNames: { '#status': 'status' },
-          expressionValues: util.dynamodb.toMapValues({ ':next': 'DELIVERED', ':now': now }),
+          expressionValues: util.dynamodb.toMapValues(slip ? { ':next': 'DELIVERED', ':now': now, ':slip': slip } : { ':next': 'DELIVERED', ':now': now }),
         }
       : {
           expression: 'SET #status = :next, updatedAt = :now REMOVE claimedBy, claimedAt, needId',

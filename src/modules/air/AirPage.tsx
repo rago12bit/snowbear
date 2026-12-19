@@ -2,7 +2,9 @@ import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { aqiFromPm25, categorise, rankGrounds, type Category, type GroundAssessment } from '../../../shared/air';
+import { aqiFromPm25, categorise, haversineKm, rankGrounds, type Category, type GroundAssessment, type Reading } from '../../../shared/air';
+import type { Group, PlayLog } from '../../../shared/play';
+import { GroupPicker, LogPlay, PlayAdvice, ReportBurning, WeekTally, useGroup, usePlayLog } from './PlayParts';
 import { correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import type { BacktestSummary } from '../../../shared/backtest';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
@@ -50,6 +52,8 @@ export function AirPage(_: PageProps) {
   const [note, setNote] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
+  const [group, setGroup] = useGroup();
+  const [log, addLog] = usePlayLog();
 
 
   const ranked: Ranked[] = useMemo(
@@ -149,6 +153,24 @@ export function AirPage(_: PageProps) {
 
   const best = ranked[0];
   const v = best ? airVerdict(best.assessment, best.forecast, t) : null;
+  // Across your grounds now, the middle AQI: a stand-in for the city's, for the GRAP stage.
+  const nowAqis = ranked.flatMap((r) => (r.assessment.pm25 === null ? [] : [aqiFromPm25(r.assessment.pm25)])).sort((a, b) => a - b);
+  const cityAqi = nowAqis.length ? nowAqis[Math.floor(nowAqis.length / 2)] : null;
+  /** A ground at least a band cleaner at the same time, for one that's Poor or worse. */
+  const cleanerThan = (r: Ranked) => {
+    const pm = pmAt(r);
+    if (pm === null || ORDER.indexOf(categorise(pm)) < ORDER.indexOf('Poor')) return null;
+    const better = ranked
+      .filter((o) => o !== r)
+      .map((o) => ({ o, pm: pmAt(o) }))
+      // Worth the trip only if it's playable there (Moderate or better) and not across the city.
+      .filter(
+        (x): x is { o: Ranked; pm: number } =>
+          x.pm !== null && ORDER.indexOf(categorise(x.pm)) <= ORDER.indexOf('Moderate') && haversineKm(r.ground, x.o.ground) <= 20,
+      )
+      .sort((a, b) => a.pm - b.pm)[0];
+    return better ? { name: better.o.ground.name, aqi: aqiFromPm25(better.pm), km: Math.round(haversineKm(r.ground, better.o.ground) * 10) / 10 } : null;
+  };
 
   return (
     <MapSheet
@@ -208,8 +230,11 @@ export function AirPage(_: PageProps) {
       </p>
       <ErrorNote message={note} />
 
+      {best && v && <GroupPicker value={group} onChange={setGroup} />}
       {best && v && (
         <AirHero
+          group={group}
+          cityAqi={cityAqi}
           name={best.ground.name}
           verdict={v}
           series={span[best.ground.id]}
@@ -221,6 +246,7 @@ export function AirPage(_: PageProps) {
           onAt={setAtOf(best.ground.id)}
         />
       )}
+      <WeekTally log={log} />
 
       <div className="mt-6 space-y-3">
         {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} savedAt={savedAt} />}
@@ -237,6 +263,8 @@ export function AirPage(_: PageProps) {
             at={atOf(r.ground.id)}
             onAt={setAtOf(r.ground.id)}
             isNow={isNowAt(r.ground.id)}
+            cleaner={cleanerThan(r)}
+            onLog={addLog}
           />
         ))}
       </div>
@@ -260,6 +288,8 @@ export function AirPage(_: PageProps) {
           </Button>
         )}
       </div>
+
+      <ReportBurning />
 
       <PastDays />
 
@@ -449,6 +479,8 @@ const HOUR = 3_600_000;
  * see it on the map and the ground's chart.
  */
 function AirHero({
+  group,
+  cityAqi,
   name,
   verdict,
   series,
@@ -468,6 +500,8 @@ function AirHero({
   at: number;
   isNow: boolean;
   onAt: (ms: number) => void;
+  group: Group;
+  cityAqi: number | null;
 }) {
   const t = useT();
   const w = forecast?.windows[0];
@@ -564,6 +598,7 @@ function AirHero({
           </button>
         )}
       </p>
+      <PlayAdvice group={group} hours={hours} at={cur} ground={name} cityAqi={cityAqi} />
     </section>
   );
 }
@@ -577,9 +612,13 @@ function GroundCard({
   at,
   onAt,
   isNow,
+  cleaner,
+  onLog,
 }: {
   r: Ranked;
   best: boolean;
+  cleaner: { name: string; aqi: number; km: number } | null;
+  onLog: (l: PlayLog) => void;
   series?: HourValue[];
   pm: number | null;
   now: number;
@@ -644,11 +683,21 @@ function GroundCard({
               ))}
             </div>
           )}
+          {cleaner && (
+            <p className="mt-3 rounded-xl bg-go/10 px-3 py-2 text-sm">
+              {t(
+                `Cleaner ${isNow ? 'now' : 'then'}: ${cleaner.name}, AQI ${cleaner.aqi}, ${cleaner.km} km away.`,
+                `${isNow ? 'अभी' : 'उस समय'} साफ़: ${cleaner.name}, AQI ${cleaner.aqi}, ${cleaner.km} किमी दूर।`,
+              )}
+            </p>
+          )}
+          {isNow && <QuietMonitors a={a} readings={ground.readings} />}
           {isNow && <AirWorkings a={a} f={f} />}
-          <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="text-xs text-muted">
               {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
             </p>
+            {isNow && <LogPlay ground={ground.name} pm={pm} onLog={onLog} />}
             {confirming ? (
               <span className="reveal inline-flex items-center gap-1 rounded-xl bg-stop/10 py-0.5 pr-0.5 pl-2.5 text-sm">
                 {t('Remove this ground?', 'यह ग्राउंड हटाएँ?')}
@@ -668,6 +717,31 @@ function GroundCard({
         </div>
       </div>
     </article>
+  );
+}
+
+const ORDER: Category[] = ['Good', 'Satisfactory', 'Moderate', 'Poor', 'Very poor', 'Severe'];
+
+/**
+ * Air monitors near a ground that have gone quiet: CPCB's feed sometimes
+ * stalls for hours. Say so, rather than leave "forecast only" unexplained.
+ */
+function QuietMonitors({ a, readings }: { a: GroundAssessment; readings: unknown }) {
+  const t = useT();
+  if (a.stationsUsed > 0) return null;
+  const rs = parseJson<Reading[]>(readings as string) ?? [];
+  const near = rs.filter((r) => r.distanceKm <= 30 && r.measuredAt);
+  if (!near.length) return null;
+  const last = Math.max(...near.map((r) => Date.parse(r.measuredAt)));
+  if (!Number.isFinite(last)) return null;
+  const since = istClock(new Date(last).toISOString()) + (Date.now() - last > 18 * HOUR ? new Date(last).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).replace(/^/, ', ') : '');
+  return (
+    <p className="mt-3 rounded-xl bg-sodium/10 px-3 py-2 text-sm">
+      {t(
+        `The ${near.length} air monitor${near.length > 1 ? 's' : ''} near here ${near.length > 1 ? 'have' : 'has'} been quiet since ${since}, so this is the forecast alone until they report again.`,
+        `यहाँ के पास ${near.length} एयर मॉनिटर ${since} से चुप हैं, इसलिए जब तक वे फिर रिपोर्ट न करें, यह सिर्फ़ पूर्वानुमान है।`,
+      )}
+    </p>
   );
 }
 

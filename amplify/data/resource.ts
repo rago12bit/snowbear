@@ -141,6 +141,8 @@ const schema = a
         lat: a.float().required(),
         lon: a.float().required(),
         contact: a.string(),
+        /** When people can drop clothes off: DriveHours from shared/drives.ts. */
+        hours: a.json(),
       })
       .authorization((allow) => [allow.authenticated().to(['read']), allow.owner()]),
     Shelter: a
@@ -157,6 +159,8 @@ const schema = a
         kind: a.ref('ItemKind').required(),
         quantity: a.integer().required(),
         fulfilled: a.integer().default(0),
+        /** Who the clothes are for: adult, child or women. Empty: any. */
+        size: a.string(),
       })
       .authorization((allow) => [allow.authenticated().to(['read']), allow.owner()]),
     Bundle: a
@@ -171,6 +175,8 @@ const schema = a
         needId: a.id(),
         /** How many of these the shelter still needed when the bundle was claimed for it. */
         claimedFor: a.integer(),
+        /** The number on the shelter's donation slip, when the giver noted it. */
+        slip: a.string(),
       })
       .authorization((allow) => [allow.authenticated().to(['read']), allow.owner()]),
 
@@ -229,7 +235,7 @@ const schema = a
       .handler(a.handler.custom({ dataSource: a.ref('Bundle'), entry: './claimBundle.js' })),
     releaseBundle: a
       .mutation()
-      .arguments({ bundleId: a.id().required(), delivered: a.boolean() })
+      .arguments({ bundleId: a.id().required(), delivered: a.boolean(), slip: a.string() })
       .returns(a.ref('Bundle'))
       .authorization((allow) => [allow.authenticated()])
       // Delivering also counts the bundle toward the shelter need it was claimed for.

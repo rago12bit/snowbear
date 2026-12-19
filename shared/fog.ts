@@ -68,6 +68,8 @@ export interface ConnectionAssessment {
   /** The worst fog forecast on the first leg, if any. */
   worstFog?: FogPoint & { level: string };
   nextOption?: Alternative & { bufferMin: number; makeChance: number };
+  /** Every later train saved for the route, each with its own chance, earliest first. */
+  options?: (Alternative & { bufferMin: number; makeChance: number })[];
   /** Direct trains only: likely minutes late at the destination. */
   lateMin?: number;
   message: string;
@@ -266,16 +268,16 @@ export function assessConnection(input: ConnectionInput, now = new Date()): Conn
   const bufferMin = slack - transferMin - spread.p50;
   const level: RiskLevel = makeChance >= SAFE_CHANCE ? 'safe' : makeChance >= LIKELY_MISS ? 'tight' : 'missed';
 
-  const nextOption = (input.alternatives ?? [])
+  const options = (input.alternatives ?? [])
     .map((alt) => {
       const altSlack = minutes(Date.parse(alt.scheduledDep) + (alt.delayMin ?? 0) * MIN, arr);
       return { ...alt, bufferMin: altSlack - transferMin - spread.p50, makeChance: chanceWithin(cdf, altSlack, transferMin, transferDoubtMin) };
     })
-    .filter((alt) => alt.makeChance >= PLAN_B_CHANCE)
-    .sort((a, b) => Date.parse(a.scheduledDep) - Date.parse(b.scheduledDep))[0];
+    .sort((a, b) => Date.parse(a.scheduledDep) - Date.parse(b.scheduledDep));
+  const nextOption = options.filter((alt) => alt.makeChance >= PLAN_B_CHANCE)[0];
 
   const message = describe(level, makeChance, bufferMin, second, nextOption) + fogNote;
-  return { level, bufferMin, uncertaintyMin, transferDoubtMin, arrival: spread, makeChance, factors, worstFog, nextOption, message };
+  return { level, bufferMin, uncertaintyMin, transferDoubtMin, arrival: spread, makeChance, factors, worstFog, nextOption, options, message };
 }
 
 function describe(level: RiskLevel, chance: number, bufferMin: number, second: Leg, next?: Alternative): string {

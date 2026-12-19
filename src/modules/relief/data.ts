@@ -228,6 +228,26 @@ export function whoFor(purpose: string | null, name: string): 'women' | 'familie
   if (/\bmen\b|male/.test(p)) return 'men';
   return 'general';
 }
+/** What a shelter's bed list can be filtered by, from DUSIB's purpose field and the shelter's name. */
+export type BedTag = 'women' | 'families' | 'children' | 'recovery' | 'hospital' | 'disabled';
+export function bedTags(purpose: string | null, name: string): BedTag[] {
+  const p = `${purpose ?? ''} ${name}`.toLowerCase();
+  const tags: BedTag[] = [];
+  const who = whoFor(purpose, name);
+  if (who === 'women' || who === 'families') tags.push(who);
+  if (/child/.test(p)) tags.push('children');
+  // DUSIB's recovery shelters take people discharged from hospital with nowhere to go.
+  if (/recovery/.test(p)) tags.push('recovery');
+  // Tents at hospital gates, mostly for patients' families from out of town.
+  if (/hospital|aiims/.test(p) && !/opp\.? .*hospital \(women\)/.test(p)) tags.push('hospital');
+  if (/disab|handicap/.test(p)) tags.push('disabled');
+  return tags;
+}
+
+/** Who the clothes in an ask are for. */
+export type Size = 'adult' | 'women' | 'child';
+export const SIZE_LABEL: Record<Size, string> = { adult: 'Adult', women: "Women's", child: 'Child' };
+
 export const WHO_LABEL = { women: 'Women', families: 'Families and children', men: 'Men', special: 'Special care', general: 'Everyone' } as const;
 
 export const tel = (n: string) => `tel:${n.replace(/[^\d+]/g, '')}`;

@@ -12,6 +12,7 @@ import { useWinter } from '../today/TodayPage';
 import { AskSnowbear } from '../today/Ask';
 import { askSuggestions, dayFacts } from '../today/facts';
 import { useOfficialShelters } from '../relief/data';
+import { useTonightLows } from '../relief/extras';
 import { parseJson } from '../../lib/amplify';
 import { useLang } from '../../lib/i18n';
 import { useSpeech } from '../../lib/speech';
@@ -59,18 +60,26 @@ export function HomePage({ goTo }: PageProps) {
   const air = ranked[0] ? airVerdict(ranked[0].assessment, ranked[0].forecast) : null;
 
   const bundles = relief.bundles.map((b) => ({ id: b.id, pointId: b.pointId, kind: b.kind as ItemKind, quantity: b.quantity, status: b.status ?? 'AVAILABLE', needId: b.needId }));
-  const short = new Set(
-    relief.needs
-      .filter((n) => remainingNeed({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 }, bundles) > 0)
-      .map((n) => n.shelterId),
-  ).size;
+  const shortIds = [
+    ...new Set(
+      relief.needs
+        .filter((n) => remainingNeed({ id: n.id, shelterId: n.shelterId, kind: n.kind as ItemKind, quantity: n.quantity, fulfilled: n.fulfilled ?? 0 }, bundles) > 0)
+        .map((n) => n.shelterId),
+    ),
+  ];
+  const short = shortIds.length;
+  // Tonight's low at the shelters still asking: a cold night puts them first.
+  const askingPlaces = (officialShelters?.shelters ?? []).filter((o) => shortIds.includes(o.id)).slice(0, 20);
+  const lows = useTonightLows(askingPlaces);
+  const lowVals = Object.values(lows).map((c) => c.low);
+  const coldLow = lowVals.length ? Math.min(...lowVals) : null;
   const waiting = relief.bundles.filter((b) => b.status === 'AVAILABLE').reduce((n, b) => n + b.quantity, 0);
 
   const day = brief(
     {
       train: top ? { level: top.live.level, ...tripVerdict(top.trip, top.live) } : null,
       air: air && ranked[0] ? { tone: air.tone, title: air.title, sub: air.sub, ground: ranked[0].g.name } : null,
-      blankets: { asked: relief.needs.length, short, waiting },
+      blankets: { asked: relief.needs.length, short, waiting, coldLow },
       unread: alerts.filter((a) => !a.read).length,
     },
     greeting,

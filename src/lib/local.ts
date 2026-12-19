@@ -38,7 +38,7 @@ function matches(row: Row, filter?: Filter) {
   });
 }
 function insert(name: string, input: Record<string, any>): Row {
-  const row: Row = { owner: LOCAL_USER, ...input, id: input.id ?? uid(), createdAt: input.createdAt ?? now(), updatedAt: now() };
+  const row: Row = { owner: LOCAL_USER, ...input, id: input.id ?? uid(), createdAt: input.createdAt ?? now(), updatedAt: input.updatedAt ?? input.createdAt ?? now() };
   table(name).push(row);
   emit(name);
   return row;
@@ -228,7 +228,7 @@ function sweepClaims() {
   }
 }
 
-function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: boolean }) {
+function releaseBundle({ bundleId, delivered, slip }: { bundleId: string; delivered?: boolean; slip?: string | null }) {
   const b = table('Bundle').find((r) => r.id === bundleId);
   if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) {
     return { data: null, errors: [{ message: 'You are not holding this bundle.' }] };
@@ -238,7 +238,7 @@ function releaseBundle({ bundleId, delivered }: { bundleId: string; delivered?: 
     if (need) patch('Need', { id: need.id, fulfilled: (need.fulfilled ?? 0) + b.quantity });
   }
   const next = delivered
-    ? { status: 'DELIVERED' }
+    ? { status: 'DELIVERED', ...(slip ? { slip: slip.slice(0, 40) } : {}) }
     : { status: 'AVAILABLE', claimedBy: null, claimedAt: null, needId: null };
   return { data: patch('Bundle', { id: bundleId, ...next }), errors: undefined };
 }
@@ -282,6 +282,11 @@ function seed() {
     insert('DelayReport', { owner: `rider-${i}`, rider: `r-sample-${i}`, trainNo: '14235', delayMin, reportedAt: at(-ago), onboard: i === 0 });
   }
 
+  // Earlier nights on 12560, from riders who haven't reported since.
+  for (const [i, [delayMin, ago]] of ([[95, 24 * 60 + 40], [130, 48 * 60 + 20], [55, 72 * 60 + 10], [80, 96 * 60]] as const).entries()) {
+    insert('DelayReport', { owner: `rider-old-${i}`, rider: `r-old-${i}`, trainNo: '12560', delayMin, reportedAt: at(-ago) });
+  }
+
   // ---- Clear Air: three grounds across the city ----
   insert('Ground', { name: 'North Campus ground', lat: 28.6880, lon: 77.2100 });
   insert('Ground', { name: 'Lodhi Garden lawn', lat: 28.5933, lon: 77.2197 });
@@ -289,18 +294,18 @@ function seed() {
   refreshAir();
 
   // ---- Blanket Run: three drop-off points, three shelters, one run under way ----
-  const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433 });
-  const p2 = insert('CollectionPoint', { name: 'College gate, North Campus', lat: 28.6889, lon: 77.2095 });
-  const p3 = insert('CollectionPoint', { name: 'Gurudwara, Rajouri Garden', lat: 28.6415, lon: 77.1209 });
+  const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433, hours: { days: [6, 0], open: '10:00', close: '18:00' } });
+  const p2 = insert('CollectionPoint', { name: 'College gate, North Campus', lat: 28.6889, lon: 77.2095, hours: { days: [1, 2, 3, 4, 5], open: '09:00', close: '17:00' } });
+  const p3 = insert('CollectionPoint', { name: 'Gurudwara, Rajouri Garden', lat: 28.6415, lon: 77.1209, hours: { days: [0, 1, 2, 3, 4, 5, 6], open: '07:00', close: '21:00' } });
   // Requests at real government night shelters (ids from public/shelters.json).
   const s1 = { id: 'dusib-010' }; // Nizamuddin Basti
   const s2 = { id: 'dusib-027' }; // Kashmere Gate
   const s3 = { id: 'dusib-011' }; // Fatehpuri, Old Delhi station
   const n1 = insert('Need', { shelterId: s1.id, kind: 'blanket', quantity: 30, fulfilled: 12, createdAt: at(-30 * 60) });
   insert('Need', { shelterId: s2.id, kind: 'blanket', quantity: 15, fulfilled: 0, createdAt: at(-6 * 60) });
-  const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0, createdAt: at(-6 * 60) });
+  const n3 = insert('Need', { shelterId: s2.id, kind: 'jacket', quantity: 10, fulfilled: 0, size: 'adult', createdAt: at(-6 * 60) });
   insert('Need', { shelterId: s3.id, kind: 'sweater', quantity: 20, fulfilled: 20 });
-  insert('Need', { shelterId: s3.id, kind: 'cap', quantity: 25, fulfilled: 0, createdAt: at(-50 * 60) });
+  insert('Need', { shelterId: s3.id, kind: 'cap', quantity: 25, fulfilled: 0, size: 'child', createdAt: at(-50 * 60) });
   insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 25, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p1.id, kind: 'jacket', quantity: 6, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p1.id, kind: 'blanket', quantity: 12, status: 'DELIVERED', claimedBy: 'another-volunteer', needId: n1.id });
@@ -309,6 +314,9 @@ function seed() {
   insert('Bundle', { pointId: p2.id, kind: 'socks', quantity: 40, status: 'CLAIMED', claimedBy: 'another-volunteer', claimedAt: at(-30) });
   insert('Bundle', { pointId: p3.id, kind: 'cap', quantity: 30, status: 'AVAILABLE' });
   insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 20, status: 'DELIVERED', claimedBy: 'another-volunteer' });
+  // Your own winter so far: blankets handed in at a shelter two nights ago, and a run carried last night.
+  insert('Bundle', { pointId: 'dusib-005', kind: 'blanket', quantity: 8, status: 'DELIVERED', createdAt: at(-50 * 60) });
+  insert('Bundle', { pointId: p1.id, kind: 'sweater', quantity: 15, status: 'DELIVERED', claimedBy: LOCAL_USER, needId: 'done-earlier', slip: '4127', createdAt: at(-26 * 60) });
   // Claimed this afternoon and never delivered: the sweep hands it back.
   insert('Bundle', { pointId: p3.id, kind: 'sweater', quantity: 10, status: 'CLAIMED', claimedBy: LOCAL_USER, claimedAt: at(-200) });
   sweepClaims();
@@ -351,7 +359,7 @@ export function createLocalClient() {
     },
     mutations: {
       claimBundle: async (args: { bundleId: string; needId?: string; claimedFor?: number }) => claimBundle(args),
-      releaseBundle: async (args: { bundleId: string; delivered?: boolean }) => releaseBundle(args),
+      releaseBundle: async (args: { bundleId: string; delivered?: boolean; slip?: string | null }) => releaseBundle(args),
       holdBundle: async ({ bundleId }: { bundleId: string }) => {
         const b = table('Bundle').find((r) => r.id === bundleId);
         if (!b || b.status !== 'CLAIMED' || b.claimedBy !== LOCAL_USER) return { data: null, errors: [{ message: 'You are no longer holding this bundle.' }] };

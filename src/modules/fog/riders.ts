@@ -35,6 +35,13 @@ async function fetchReports(trainNo: string): Promise<Report[]> {
   return (data ?? []).map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt, onboard: r.onboard }));
 }
 
+/** Every report on a train over the last week, for how late it has run on recent nights. */
+export async function weekReports(trainNo: string): Promise<{ delayMin: number; reportedAt: string }[]> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data } = await byTrain({ trainNo, reportedAt: { gt: since } });
+  return (data ?? []).map((r) => ({ delayMin: r.delayMin, reportedAt: r.reportedAt }));
+}
+
 export interface Riders {
   /** Other riders' fresh reports on a train (this rider's own is on the trip already). */
   others: (trainNo: string) => RiderReport[];

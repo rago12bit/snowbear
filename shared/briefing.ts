@@ -10,7 +10,8 @@ export interface BriefInput {
   train: { level: 'missed' | 'tight' | 'safe'; title: string; sub: string } | null;
   /** The best ground's verdict, as airVerdict words it. */
   air: { tone: BriefTone; title: string; sub: string; ground: string } | null;
-  blankets: { asked: number; short: number; waiting: number };
+  /** coldLow: the coldest low tonight at a shelter still asking, °C, when known. */
+  blankets: { asked: number; short: number; waiting: number; coldLow?: number | null };
   unread: number;
 }
 
@@ -42,6 +43,9 @@ export interface Brief {
   spoken: string;
 }
 
+/** Tonight's low at or under this, °C, and the blankets line leads. */
+export const COLD_NIGHT_C = 6.4;
+
 const RANK: Record<BriefTone, number> = { missed: 0, tight: 1, safe: 2, neutral: 3 };
 const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -60,11 +64,15 @@ export function brief(i: BriefInput, greeting = ''): Brief {
   const lines: BriefLine[] = [];
   if (i.blankets.short > 0) {
     const waiting = i.blankets.waiting > 0 ? `, and ${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : '';
+    // A cold night, about 6°C or below, makes the shelters' asks the day's most pressing line.
+    const low = i.blankets.coldLow;
+    const cold = low != null && low <= COLD_NIGHT_C ? `${Math.round(low)}°C tonight: ` : '';
+    const still = `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes`;
     lines.push({
       tab: 'relief',
-      tone: 'tight',
-      text: `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes${waiting}.`,
-      title: `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes`,
+      tone: cold ? 'missed' : 'tight',
+      text: `${cold}${still}${waiting}.`,
+      title: `${cold}${still}`,
       sub: i.blankets.waiting > 0 ? `${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : 'Nothing is waiting at collection points yet',
       action: label.relief,
     });
