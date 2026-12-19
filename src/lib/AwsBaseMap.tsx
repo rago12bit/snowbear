@@ -37,7 +37,36 @@ function loadStyle(style: AwsStyle, dark: boolean) {
       }),
     );
   }
-  return styles.get(url)!.then((s) => ({ ...s, transition: { duration: 900, delay: 0 } }));
+  return styles.get(url)!.then((s) => ({ ...boostLabels(s, LABELS_EARLIER), transition: { duration: 900, delay: 0 } }));
+}
+
+/**
+ * How many zoom levels earlier names show than the style's own choice. Out of
+ * the box, neighbourhoods, landmarks and road names only appear from zoom 12 to
+ * 13, closer in than our city maps open; MapLibre still keeps labels from
+ * overlapping, so the map gets fuller, not cluttered.
+ */
+const LABELS_EARLIER = 1.5;
+
+type Expr = unknown;
+/** Moves every zoom step in a filter (["step", ["zoom"], a, z1, b, z2, c…]) earlier by `by`. */
+function earlierSteps(e: Expr, by: number): Expr {
+  if (!Array.isArray(e)) return e;
+  const isZoomStep = e[0] === 'step' && Array.isArray(e[1]) && e[1][0] === 'zoom';
+  return e.map((x, i) => (isZoomStep && i >= 3 && i % 2 === 1 && typeof x === 'number' ? Math.max(0, x - by) : earlierSteps(x, by)));
+}
+
+function boostLabels(style: StyleSpecification, by: number): StyleSpecification {
+  return {
+    ...style,
+    layers: style.layers.map((l) => {
+      if (l.type !== 'symbol') return l;
+      const out = { ...l, filter: l.filter && (earlierSteps(l.filter, by) as typeof l.filter) };
+      // Only the start moves: names stay as far in as before (a brief overlap where one hands over to another is hidden by collision).
+      if (l.minzoom !== undefined) out.minzoom = Math.max(0, l.minzoom - by);
+      return out;
+    }),
+  };
 }
 
 export function AwsBaseMap({ style, dark = false, onFail }: { style: AwsStyle; dark?: boolean; onFail: () => void }) {

@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
 import { FogLayer, type FogLayerProps } from './FogLayer';
 import { AwsBaseMap, MAP_KEY } from './AwsBaseMap';
+import { SmoothZoom } from './SmoothZoom';
+import { cx } from './ui';
 
 export interface Pin {
   id: string;
@@ -529,9 +531,25 @@ export function MapView({
   const all: [number, number][] = [...pins.map((p) => [p.lat, p.lon] as [number, number]), ...lines.flatMap((l) => l.points)];
 
   return (
-    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={wheel ?? !!fill} zoomControl={!fill} zoomSnap={tiles === 'quiet' || (MAP_KEY && !awsFailed) ? 0.25 : 1}>
+    <MapContainer
+      center={start}
+      zoom={zoom}
+      style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }}
+      className={cx(fill && 'map-fill')}
+      // Wheel zoom is our own (SmoothZoom); pinch, double-tap, buttons and keys stay Leaflet's.
+      scrollWheelZoom={false}
+      zoomControl={false}
+      // Any zoom, not just whole steps, so pinches and fits land where they end.
+      zoomSnap={0}
+      zoomDelta={1}
+      minZoom={4}
+      maxZoom={MAP_KEY && !awsFailed ? 19 : tiles === 'quiet' ? 16 : 18}
+      bounceAtZoomLimits={false}
+    >
+      <ZoomControl position={fill ? 'bottomright' : 'topleft'} />
+      {(wheel ?? !!fill) ? <SmoothZoom /> : <SmoothZoom cooperative />}
       {MAP_KEY && !awsFailed ? (
-        <AwsBaseMap style={tiles === 'quiet' ? 'Monochrome' : 'Standard'} dark={dark} onFail={() => setAwsFailed(true)} />
+        <AwsBaseMap style="Standard" dark={dark} onFail={() => setAwsFailed(true)} />
       ) : tiles === 'quiet' ? (
         <>
           <TileLayer attribution={QUIET.attribution} url={QUIET.base} maxZoom={16} />

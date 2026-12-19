@@ -997,3 +997,62 @@ html[data-nav='back']::view-transition-new(page) {
 .today-fade.is-night {
   background: linear-gradient(to bottom, rgb(28 36 52 / 0), #cae5f9);
 }
+
+/* Map zoom: a +/− pair like Google Maps', bottom right on full maps; phones pinch instead. */
+.leaflet-control-zoom.leaflet-bar {
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px -6px rgb(15 33 64 / 0.35), 0 1px 3px rgb(15 33 64 / 0.12);
+}
+.leaflet-control-zoom.leaflet-bar a {
+  width: 38px;
+  height: 38px;
+  line-height: 36px;
+  font-size: 22px;
+  font-weight: 400;
+  background: rgb(255 255 255 / 0.96);
+  border-bottom-color: #e3eaf3;
+  transition: background-color 0.15s;
+}
+.leaflet-control-zoom.leaflet-bar a:hover {
+  background: #fff;
+  color: #1b4fa3;
+}
+.map-fill .leaflet-bottom.leaflet-right .leaflet-control-zoom {
+  margin-right: 14px;
+  margin-bottom: 30px;
+}
+@media (max-width: 63.99rem) {
+  .map-fill .leaflet-control-zoom {
+    display: none;
+  }
+}
+/* "Hold ⌘ to zoom": shown when a plain scroll passes over a map inside the page. */
+.zoom-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: rgb(15 33 64 / 0.28);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.zoom-hint.is-on {
+  opacity: 1;
+}
+.zoom-hint > span {
+  border-radius: 9999px;
+  background: rgb(15 33 64 / 0.86);
+  color: #fff;
+  padding: 0.6rem 1.1rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zoom-hint {
+    transition: none;
+  }
+}
