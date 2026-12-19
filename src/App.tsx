@@ -42,9 +42,9 @@ const canTransition = () =>
 const TABS = [
   { id: 'home', short: 'Home', hi: 'होम', Icon: Snowflake, Page: HomePage },
   { id: 'today', short: 'Today', hi: 'आज', Icon: MapIcon, Page: TodayPage },
-  { id: 'fog', short: 'Trains', hi: 'ट्रेन', Icon: TrainFront, Page: FogPage },
-  { id: 'air', short: 'Air', hi: 'हवा', Icon: Wind, Page: AirPage },
   { id: 'relief', short: 'Blankets', hi: 'कंबल', Icon: HandHeart, Page: ReliefPage },
+  { id: 'air', short: 'Air', hi: 'हवा', Icon: Wind, Page: AirPage },
+  { id: 'fog', short: 'Trains', hi: 'ट्रेन', Icon: TrainFront, Page: FogPage },
 ] as const satisfies readonly { id: TabId; short: string; hi: string; Icon: LucideIcon; Page: unknown }[];
 
 I18n.putVocabulariesForLanguage('hi', SIGN_IN_HINDI);
