@@ -61,7 +61,7 @@ async function refresh(leg: Leg): Promise<Leg> {
   return live ? { ...leg, delayMin: live.delayMin, delayUpdatedAt: live.updatedAt } : leg;
 }
 
-const REPORT_FIELDS = ['rider', 'delayMin', 'reportedAt'] as const;
+const REPORT_FIELDS = ['rider', 'delayMin', 'reportedAt', 'onboard'] as const;
 type Report = RiderReport & { rider: string };
 
 /** Fresh delay reports for a train from every rider, read once per run. */
@@ -80,7 +80,7 @@ function ridersSay(client: DataClient, now: Date) {
         trainNo,
         // Only minutes and time: who reported stays with the rider.
         byTrain({ trainNo, reportedAt: { gt: since } }, { selectionSet: REPORT_FIELDS, limit: 200 })
-          .then(({ data }) => (data ?? []).map((r: Report) => ({ rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt })))
+          .then(({ data }) => (data ?? []).map((r: Report) => ({ rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt, onboard: r.onboard })))
           .catch(() => []),
       );
     }

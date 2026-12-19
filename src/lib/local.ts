@@ -71,7 +71,7 @@ function model(name: string) {
     delayReportsByTrain: async ({ trainNo, reportedAt }: { trainNo: string; reportedAt?: { gt?: string } }) => ({
       data: table(name)
         .filter((r) => r.trainNo === trainNo && (!reportedAt?.gt || r.reportedAt > reportedAt.gt))
-        .map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt })),
+        .map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt, onboard: r.onboard ?? null })),
       nextToken: null,
     }),
     observeQuery: (opts: { filter?: Filter } = {}) => ({
@@ -96,7 +96,7 @@ function checkTrips() {
     ];
     // Other riders' newer reports count, as in the real alert job.
     const shared = (leg: Leg) =>
-      withCrowd(leg, crowdDelay(leg, table('DelayReport').filter((d) => d.trainNo === leg.trainNo && d.owner !== trip.owner).map((d) => ({ rider: d.rider, delayMin: d.delayMin, reportedAt: d.reportedAt }))));
+      withCrowd(leg, crowdDelay(leg, table('DelayReport').filter((d) => d.trainNo === leg.trainNo && d.owner !== trip.owner).map((d) => ({ rider: d.rider, delayMin: d.delayMin, reportedAt: d.reportedAt, onboard: d.onboard }))));
     const first = shared(trip.first);
     const second = trip.second ? shared(trip.second) : null;
     const r = assessConnection({
@@ -250,9 +250,10 @@ function seed() {
     active: true,
   });
 
-  // Three other riders on 14235 reported it running later than this rider's last word.
+  // Three other riders on 14235 reported it running later than this rider's
+  // last word; the newest worked it out from their phone on the train.
   for (const [i, [delayMin, ago]] of ([[40, 6], [40, 11], [35, 17]] as const).entries()) {
-    insert('DelayReport', { owner: `rider-${i}`, rider: `r-sample-${i}`, trainNo: '14235', delayMin, reportedAt: at(-ago) });
+    insert('DelayReport', { owner: `rider-${i}`, rider: `r-sample-${i}`, trainNo: '14235', delayMin, reportedAt: at(-ago), onboard: i === 0 });
   }
 
   // ---- Clear Air: three grounds across the city ----

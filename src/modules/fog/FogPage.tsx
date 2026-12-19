@@ -2,7 +2,7 @@ import { useScrub } from '../../lib/scrub';
 import { AlertSwitch } from '../../lib/AlertSwitch';
 import { Loading, OfflineNote, useLive } from '../../lib/live';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bell, BellOff, CheckCircle2, ChevronDown, ExternalLink, LocateFixed, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { Bell, BellOff, Check, CheckCircle2, ChevronDown, ExternalLink, LocateFixed, MessageCircle, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import { delayFromPosition, positionAt, timeStops, OFF_LINE_KM } from '../../../shared/onboard';
 import { assessConnection, type ConnectionAssessment, type RiskLevel } from '../../../shared/fog';
 import { fogLevel, type FogPoint } from '../../../shared/forecast';
@@ -312,7 +312,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
   const v = tripVerdict(trip, shown, t);
   const fog = tripFog(trip);
 
-  const report = async (delayMin: number) => {
+  const report = async (delayMin: number, onboard = false) => {
     const { errors } = await client.models.Trip.update({
       id: trip.id,
       first: {
@@ -325,7 +325,7 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
     setPreview(null);
     if (!errors) {
       // Everyone else tracking this train gets it too.
-      await shareReport(trip.first.trainNo, delayMin).catch(() => undefined);
+      await shareReport(trip.first.trainNo, delayMin, onboard).catch(() => undefined);
       riders.reload();
     }
   };
@@ -378,8 +378,14 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
           )}
         </p>
         <DelayPicker current={trip.first.delayUpdatedAt ? (trip.first.delayMin ?? 0) : null} onPick={report} />
-        <OnTrain trip={trip} onFix={report} />
-        <RidersNote trainNo={trip.first.trainNo} others={othersFirst} inUse={!!fromRiders} />
+        <OnTrain trip={trip} onFix={(late) => report(late, true)} />
+        <RidersNote
+          trainNo={trip.first.trainNo}
+          others={othersFirst}
+          inUse={!!fromRiders}
+          // Already said the same, and said it last: nothing to confirm.
+          onConfirm={fromRiders || trip.first.delayMin !== othersFirst?.delayMin ? (m) => report(m) : undefined}
+        />
         {second && othersSecond && (
           <RidersNote trainNo={second.trainNo} others={othersSecond} inUse={toInput(trip, riders.apply).second?.delayUpdatedAt !== (second.delayUpdatedAt ?? undefined)} connection />
         )}
@@ -977,25 +983,65 @@ function FogStations({ fog }: { fog: FogPoint[] }) {
 }
 
 /** What other riders on a train reported, and whether the estimate is using it. */
-function RidersNote({ trainNo, others, inUse, connection }: { trainNo: string; others: CrowdDelay | null; inUse: boolean; connection?: boolean }) {
+/** What other riders on a train say, how far they agree, and a tap to confirm it. */
+function RidersNote({
+  trainNo,
+  others,
+  inUse,
+  connection,
+  onConfirm,
+}: {
+  trainNo: string;
+  others: CrowdDelay | null;
+  inUse: boolean;
+  connection?: boolean;
+  onConfirm?: (delayMin: number) => Promise<void>;
+}) {
   const t = useT();
+  const [busy, setBusy] = useState(false);
   if (!others) return null;
-  const who = `${others.riders} other rider${others.riders > 1 ? 's' : ''}`;
-  const late = others.delayMin ? `${others.delayMin} min late` : 'on time';
+  const { riders, agree, onboard, delayMin } = others;
+  const late = delayMin ? `${delayMin} min late` : 'on time';
+  const about = delayMin ? `about ${late}` : late;
+  const when = agoT(t, others.reportedAt);
+  const said =
+    riders === 1
+      ? `1 other rider on this train reported ${late}, ${when}.`
+      : agree === riders
+        ? `${riders} other riders on this train agree: ${about}, newest ${when}.`
+        : agree >= 2
+          ? `${agree} of ${riders} other riders on this train agree: ${about}, newest ${when}.`
+          : `${riders} other riders on this train differ; read together, ${about}, newest ${when}.`;
+  const placed = onboard ? (riders === 1 ? ' Their phone placed them on the line.' : ` ${onboard} of them placed on the line by their phone.`) : '';
   return (
-    <p className="mt-2 flex items-start gap-2 rounded-xl bg-frost px-3 py-2 text-sm">
+    <div className="mt-2 flex items-start gap-2 rounded-xl bg-frost px-3 py-2 text-sm">
       <Users size={15} className="mt-0.5 shrink-0 text-ice-deep" aria-hidden />
-      <span>
-        {t(
-          `${connection ? `Your connection ${trainNo}: ` : ''}${who} on this train reported ${late}, ${agoT(t, others.reportedAt)}. `,
-          `${connection ? `आगे की ट्रेन ${trainNo}: ` : ''}${others.riders} और यात्रियों ने ${others.delayMin ? `${others.delayMin} मिनट लेट` : 'समय पर'} बताया, ${agoT(t, others.reportedAt)}। `,
+      <div className="min-w-0 flex-1">
+        <p>
+          {connection ? `Your connection ${trainNo}: ` : ''}
+          {said}
+          {placed}{' '}
+          <span className="text-muted">
+            {inUse
+              ? t('Newer than yours, so the estimate uses it.', 'आपकी सूचना से नई है, इसलिए अनुमान इसी से है।')
+              : t('Your own report is newer, so the estimate uses yours.', 'आपकी सूचना नई है, इसलिए अनुमान उसी से है।')}
+          </span>
+        </p>
+        {onConfirm && !connection && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await onConfirm(delayMin);
+              setBusy(false);
+            }}
+            className="mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-sm font-medium hover:border-ink disabled:opacity-60"
+          >
+            <Check size={14} aria-hidden /> {delayMin ? `Same for me: ${delayMin} min late` : 'Same for me: on time'}
+          </button>
         )}
-        <span className="text-muted">
-          {inUse
-            ? t('Newer than yours, so the estimate uses it.', 'आपकी सूचना से नई है, इसलिए अनुमान इसी से है।')
-            : t('Your own report is newer, so the estimate uses yours.', 'आपकी सूचना नई है, इसलिए अनुमान उसी से है।')}
-        </span>
-      </span>
-    </p>
+      </div>
+    </div>
   );
 }
