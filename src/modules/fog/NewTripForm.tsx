@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { PencilLine, X } from 'lucide-react';
+import { ClipboardPaste, PencilLine, X } from 'lucide-react';
 import { client, errorText } from '../../lib/amplify';
 import { useLang } from '../../lib/i18n';
 import { Select, TrainPicker, type Option } from '../../lib/pickers';
-import { loadTrain, stopTime, type Stop, type TrainRow } from '../../lib/rail';
+import { loadIndex, loadStations, loadTrain, stopTime, type Stop, type TrainRow } from '../../lib/rail';
+import { readTicket, type TicketLeg } from '../../../shared/ticket';
 import { Button, ErrorNote, Field, Input, clock, cx, toLocalInput } from '../../lib/ui';
 
 interface LegDraft {
@@ -16,6 +17,8 @@ interface LegDraft {
   date: string;
   /** Typed by hand when the train isn't in the timetable. */
   manual: boolean;
+  /** The day came from a pasted ticket, so it isn't moved to fit the first train. */
+  ticketDay?: boolean;
   m: { trainNo: string; from: string; to: string; dep: string; arr: string };
 }
 
@@ -73,13 +76,66 @@ export function NewTripForm({ onDone }: { onDone: () => void }) {
   const [alts, setAlts] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [ticket, setTicket] = useState('');
+  const [ticketNote, setTicketNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [reading, setReading] = useState(false);
+
+  // Fill the form from a pasted booking SMS or e-ticket: trains, stations and day only.
+  const fromTicket = async () => {
+    setReading(true);
+    setTicketNote(null);
+    try {
+      const [stations, index] = await Promise.all([loadStations(), loadIndex()]);
+      const legs = readTicket(ticket, (code) => !!stations[code]);
+      if (!legs.length) {
+        setTicketNote({ ok: false, text: t("Couldn't find a train number, two stations and a date in that text. Paste the whole booking message, or fill in the journey below.", 'इस टेक्स्ट में ट्रेन नंबर, दो स्टेशन और तारीख़ नहीं मिली। पूरा बुकिंग मैसेज पेस्ट करें, या नीचे यात्रा भरें।') });
+        return;
+      }
+      const name = (code: string) => stations[code]?.[0] ?? code;
+      const draft = async (l: TicketLeg, offsetMin: number): Promise<LegDraft> => {
+        const row = index.find((r) => r[0] === l.trainNo) ?? null;
+        const stops = row ? await loadTrain(l.trainNo).catch(() => null) : null;
+        const halts = stops?.filter((s) => s.halts) ?? [];
+        const a = halts.findIndex((s) => s.code === l.from);
+        const z = halts.findIndex((s) => s.code === l.to);
+        // Not in the timetable, or the timetable has it stopping elsewhere or running the other way.
+        if (!row || !stops || a < 0 || z <= a) {
+          // The train and stations from the ticket; the times are yours to add.
+          const b = blank(offsetMin);
+          return { ...b, manual: true, m: { trainNo: l.trainNo, from: name(l.from), to: name(l.to), dep: '', arr: '' } };
+        }
+        return { ...blank(offsetMin), train: row, stops, from: l.from, to: l.to, date: l.date, ticketDay: true };
+      };
+      const [a, b] = legs;
+      const drafts = [await draft(a, 30), ...(b ? [await draft(b, 150)] : [])];
+      setDirect(!b);
+      setOne(drafts[0]);
+      if (b) setTwo(drafts[1]);
+      const byHand = drafts.filter((d) => d.manual).map((d) => d.m.trainNo);
+      const day = new Date(`${a.date}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+      setTicketNote({
+        ok: true,
+        text:
+          `Read ${a.trainNo} from ${name(a.from)} to ${name(a.to)} on ${day}` +
+          (b ? `, then ${b.trainNo} to ${name(b.to)}` : '') +
+          `. ${legs.length > 2 ? 'Snowbear watches two trains, so it took the first two. ' : ''}` +
+          (byHand.length ? `Our timetable doesn't have ${byHand.join(' or ')} on that route, so add its times below. ` : 'Check it below, then save. ') +
+          "The PNR and names in the message aren't kept.",
+      });
+      setTicket('');
+    } catch {
+      setTicketNote({ ok: false, text: t("Couldn't load the timetable to check the ticket. Try again, or fill in the journey below.", 'टिकट जाँचने के लिए समय सारणी लोड नहीं हुई। फिर कोशिश करें, या नीचे भरें।') });
+    } finally {
+      setReading(false);
+    }
+  };
 
   const first = times(one);
   const second = direct ? null : times(two);
 
   // The connection leaves from where the first train ends: line up its date with that arrival.
   useEffect(() => {
-    if (direct || !first || two.manual || !two.stops || !two.from) return;
+    if (direct || !first || two.manual || two.ticketDay || !two.stops || !two.from) return;
     const stop = two.stops.find((s) => s.code === two.from);
     if (!stop?.dep) return;
     const arrival = Date.parse(first.arr);
@@ -128,6 +184,32 @@ export function NewTripForm({ onDone }: { onDone: () => void }) {
         <button type="button" onClick={onDone} className="rounded-lg p-1.5 text-muted transition-colors hover:text-ink" aria-label={t('Close', 'बंद करें')}>
           <X size={18} />
         </button>
+      </div>
+
+      <div className="rounded-xl border border-dashed border-line bg-paper/60 p-3">
+        <label htmlFor="ticket-text" className="flex items-center gap-1.5 text-sm font-semibold">
+          <ClipboardPaste size={15} className="text-ice-deep" aria-hidden /> {t('Have the booking SMS? Paste it here', 'बुकिंग SMS है? यहाँ पेस्ट करें')}
+        </label>
+        <textarea
+          id="ticket-text"
+          value={ticket}
+          onChange={(e) => setTicket(e.target.value)}
+          rows={2}
+          maxLength={3000}
+          placeholder="PNR:2345678901,TRN:12560,DOJ:19-12-26,SL,NDLS-CNB,…"
+          className="mt-2 w-full resize-y rounded-lg border border-line bg-card px-3 py-2 text-sm outline-none placeholder:text-muted/70 focus:border-fog"
+        />
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button type="button" variant="quiet" className="!min-h-9" disabled={!ticket.trim() || reading} onClick={() => void fromTicket()}>
+            {reading ? t('Reading…', 'पढ़ रहे हैं…') : t('Fill in from the ticket', 'टिकट से भरें')}
+          </Button>
+          <span className="text-xs text-muted">{t('Paste both messages if you change trains.', 'ट्रेन बदलनी हो तो दोनों मैसेज पेस्ट करें।')}</span>
+        </div>
+        {ticketNote && (
+          <p role="status" className={cx('mt-2 text-sm', ticketNote.ok ? 'text-ink' : 'text-stop')}>
+            {ticketNote.text}
+          </p>
+        )}
       </div>
 
       <fieldset>
@@ -222,7 +304,7 @@ function LegFields({
   const { lang, t } = useLang();
 
   const pickTrain = async (train: TrainRow | null) => {
-    setLeg((l) => ({ ...l, train, stops: null, from: null, to: null, loading: !!train }));
+    setLeg((l) => ({ ...l, train, stops: null, from: null, to: null, loading: !!train, ticketDay: false }));
     if (!train) return;
     const stops = await loadTrain(train[0]).catch(() => null);
     setLeg((l) => {
@@ -245,13 +327,16 @@ function LegFields({
 
   const dates = useMemo(() => {
     const today = ymd(new Date());
-    return Array.from({ length: 10 }, (_, i) => {
+    const label = (v: string) => new Date(`${v}T12:00:00`).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    const list = Array.from({ length: 10 }, (_, i) => {
       const v = addDays(today, i);
-      const d = new Date(`${v}T12:00:00`);
-      const name = d.toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+      const name = label(v);
       return { value: v, label: i === 0 ? t(`Today, ${name}`, `आज, ${name}`) : i === 1 ? t(`Tomorrow, ${name}`, `कल, ${name}`) : name };
     });
-  }, [lang]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A day from a pasted ticket outside the next ten still shows.
+    if (!list.some((d) => d.value === leg.date)) list.push({ value: leg.date, label: label(leg.date) });
+    return list.sort((a, b) => a.value.localeCompare(b.value));
+  }, [lang, leg.date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = times(leg);
   const tooEarly = after !== undefined && done && Date.parse(done.dep) < after;
