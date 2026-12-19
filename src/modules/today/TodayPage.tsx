@@ -200,8 +200,10 @@ export function TodayPage({ goTo }: PageProps) {
       from: trip.first.from,
       to: trip.first.to,
       dep: Date.parse(trip.first.scheduledDep),
-      arr: Date.parse(trip.first.scheduledArr) + (trip.first.delayMin ?? 0) * MIN,
-      delayMin: trip.first.delayMin ?? 0,
+      // The likely arrival, as Fog Watch shows it: the reported delay plus what fog ahead adds.
+      arr: Date.parse(trip.first.scheduledArr) + Math.round(live.arrival.p50) * MIN,
+      delayMin: Math.round(live.arrival.p50),
+      reportedMin: trip.first.delayMin ?? undefined,
     },
     second: trip.second
       ? {

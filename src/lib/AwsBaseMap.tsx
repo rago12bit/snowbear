@@ -69,9 +69,70 @@ function boostLabels(style: StyleSpecification, by: number): StyleSpecification 
   };
 }
 
-export function AwsBaseMap({ style, dark = false, onFail }: { style: AwsStyle; dark?: boolean; onFail: () => void }) {
+/** A place drawn on top by Leaflet that the map should keep its own names off, and may name itself. */
+export interface Mark {
+  lat: number;
+  lon: number;
+  /** Radius of the dot drawn over it, px. */
+  r: number;
+  /** Printed beside the dot by the map, in its own type and with its own collision rules. */
+  name?: string;
+}
+
+const CLEAR = 'sb-clear';
+const MARKS = 'sb-marks';
+
+/** Our places as a layer of the map itself: a clear patch the map's labels avoid, and a name beside it. */
+function paintMarks(gl: GlMap, marks: Mark[], dark: boolean) {
+  if (!gl.isStyleLoaded()) return;
+  if (!gl.hasImage(CLEAR)) gl.addImage(CLEAR, { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4) });
+  const data = {
+    type: 'FeatureCollection' as const,
+    features: marks.map((m) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: [m.lon, m.lat] },
+      properties: { name: m.name ?? '', size: (m.r * 2 + 8) / 32, offset: (m.r + 6) / 13 },
+    })),
+  };
+  const src = gl.getSource(MARKS) as { setData?: (d: unknown) => void } | undefined;
+  if (src?.setData) src.setData(data);
+  else gl.addSource(MARKS, { type: 'geojson', data });
+  if (!gl.getLayer(MARKS)) {
+    gl.addLayer({
+      id: MARKS,
+      type: 'symbol',
+      source: MARKS,
+      layout: {
+        'icon-image': CLEAR,
+        'icon-size': ['get', 'size'],
+        // Always placed, and the map's own labels give way to it.
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': false,
+        'text-field': ['get', 'name'],
+        'text-font': ['Amazon Ember Bold,Noto Sans Bold'],
+        'text-size': 13,
+        'text-anchor': 'left',
+        'text-offset': ['interpolate', ['linear'], ['get', 'offset'], 0, ['literal', [0, 0]], 4, ['literal', [4, 0]]],
+        'text-optional': true,
+        'text-allow-overlap': false,
+        'symbol-sort-key': 0,
+      },
+      paint: {
+        'text-color': dark ? '#e6eef8' : '#0f2140',
+        'text-halo-color': dark ? 'rgba(20,26,38,0.92)' : 'rgba(255,255,255,0.95)',
+        'text-halo-width': 1.6,
+      },
+    });
+  }
+}
+
+export function AwsBaseMap({ style, dark = false, onFail, marks = [] }: { style: AwsStyle; dark?: boolean; onFail: () => void; marks?: Mark[] }) {
   const map = useMap();
   const gl = useRef<GlMap | null>(null);
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
   const shown = useRef<string | null>(null);
   const want = `${style}/${dark}`;
   const wantRef = useRef(want);
@@ -92,6 +153,12 @@ export function AwsBaseMap({ style, dark = false, onFail }: { style: AwsStyle; d
         layer = gLayer;
         gl.current = gLayer.getMaplibreMap();
         shown.current = `${style}/${dark}`;
+        // A new style (light to dark) drops layers it doesn't know: put ours back each time.
+        const g = gl.current;
+        g.on('styledata', () => {
+          if (!g.getLayer(MARKS)) paintMarks(g, marksRef.current, darkRef.current);
+        });
+        g.on('load', () => paintMarks(g, marksRef.current, darkRef.current));
         gl.current.on('error', (e) => {
           // A tile refused (say, the key's address list doesn't cover this site): use the raster map instead.
           const status = (e.error as { status?: number } | undefined)?.status;
@@ -119,6 +186,17 @@ export function AwsBaseMap({ style, dark = false, onFail }: { style: AwsStyle; d
       shown.current = `${style}/${dark}`;
     }, onFail);
   }, [want]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const marksKey = JSON.stringify(marks);
+  useEffect(() => {
+    if (gl.current) paintMarks(gl.current, marks, dark);
+  }, [marksKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const g = gl.current;
+    if (!g?.getLayer(MARKS)) return;
+    g.setPaintProperty(MARKS, 'text-color', dark ? '#e6eef8' : '#0f2140');
+    g.setPaintProperty(MARKS, 'text-halo-color', dark ? 'rgba(20,26,38,0.92)' : 'rgba(255,255,255,0.95)');
+  }, [dark]);
 
   return null;
 }

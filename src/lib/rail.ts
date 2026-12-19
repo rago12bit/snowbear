@@ -85,6 +85,12 @@ export function stopTime(startDate: string, day: number, hhmm: string): string {
   return new Date(Date.UTC(y, m - 1, d + day - 1, hh, mm) - 330 * 60_000).toISOString();
 }
 
+/** Station names that mean the same stop: "Gorakhpur" and "Gorakhpur Jn" do. */
+export function sameStation(a: string, b: string) {
+  const n = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ').replace(/ (jn|junction|jct)\.?$/, '');
+  return n(a) === n(b);
+}
+
 /** Stops between two codes, inclusive, in running order. */
 export function between(stops: Stop[], from: string, to: string): Stop[] {
   const a = stops.findIndex((s) => s.code === from);
@@ -96,9 +102,8 @@ export function between(stops: Stop[], from: string, to: string): Stop[] {
 export async function railPath(trainNo: string, fromName: string, toName: string): Promise<[number, number][] | null> {
   const stops = await loadTrain(trainNo).catch(() => null);
   if (!stops) return null;
-  const norm = (s: string) => s.trim().toLowerCase();
-  const a = stops.findIndex((s) => norm(s.name) === norm(fromName));
-  const b = stops.findIndex((s, i) => i > a && norm(s.name) === norm(toName));
+  const a = stops.findIndex((s) => sameStation(s.name, fromName));
+  const b = stops.findIndex((s, i) => i > a && sameStation(s.name, toName));
   if (a < 0 || b <= a) return null;
   const pts = stops.slice(a, b + 1).filter((s) => s.lat != null && s.lon != null).map((s) => [s.lat!, s.lon!] as [number, number]);
   return pts.length >= 2 ? pts : null;
@@ -108,9 +113,8 @@ export async function railPath(trainNo: string, fromName: string, toName: string
 export async function legRows(trainNo: string, fromName: string, toName: string) {
   const stops = await loadTrain(trainNo).catch(() => null);
   if (!stops) return null;
-  const norm = (s: string) => s.trim().toLowerCase();
-  const a = stops.findIndex((s) => norm(s.name) === norm(fromName));
-  const b = stops.findIndex((s, i) => i > a && norm(s.name) === norm(toName));
+  const a = stops.findIndex((s) => sameStation(s.name, fromName));
+  const b = stops.findIndex((s, i) => i > a && sameStation(s.name, toName));
   if (a < 0 || b <= a) return null;
   return stops.slice(a, b + 1).map((s) => [s.name, s.lat, s.lon, s.arr, s.dep, s.day] as [string, number | null, number | null, string | null, string | null, number]);
 }

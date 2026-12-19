@@ -17,7 +17,10 @@ export interface BoardLeg {
   dep: number;
   /** Arrival, ms, with any delay already added. */
   arr: number;
+  /** How late it's likely to be, in minutes: the figure `arr` already includes. */
   delayMin?: number;
+  /** How late riders last said it was, when that differs from the likely figure. */
+  reportedMin?: number;
 }
 
 export interface BoardTrip {
@@ -97,6 +100,14 @@ export const pct = (c: number) => (c > 0.99 ? 'over 99%' : c < 0.01 ? 'under 1%'
 const AIR_TONE: Record<string, BoardTone> = { Good: 'safe', Satisfactory: 'safe', Moderate: 'tight', Poor: 'tight', 'Very poor': 'missed', Severe: 'missed' };
 const RANK: Record<BoardTone, number> = { missed: 0, tight: 1, safe: 2, neutral: 3 };
 
+/** ", 77 min late" or ", reported 40 min late; fog ahead likely adds about 37 more". */
+function lateWhy(leg: BoardLeg) {
+  const late = leg.delayMin ?? 0;
+  const reported = leg.reportedMin;
+  if (reported != null && late - reported >= 5) return `, reported ${reported} min late; fog ahead likely adds about ${late - reported} more`;
+  return late >= 5 ? `, ${late} min late` : '';
+}
+
 function trainRows(trip: BoardTrip, now: number, clock: BoardInput['clock']): BoardRow[] {
   const rows: BoardRow[] = [];
   const { first, second } = trip;
@@ -125,7 +136,7 @@ function trainRows(trip: BoardTrip, now: number, clock: BoardInput['clock']): Bo
       status: second ? lateText : trip.lateMin ? `${trip.lateMin} MIN LATE` : 'ON TIME',
       tone: second ? lateTone : (trip.lateMin ?? 0) >= 30 ? 'tight' : 'safe',
       tab: 'fog',
-      note: `On the way${late >= 5 ? `, ${late} min late` : ''}. Likely at ${first.to} around ${clock(first.arr)}.`,
+      note: `On the way${lateWhy(first)}. Likely at ${first.to} around ${clock(first.arr)}.`,
     });
   }
   if (!second || second.dep <= now) return rows;

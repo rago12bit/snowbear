@@ -91,6 +91,7 @@ export function FogPage(_: PageProps) {
           id: `${trip.id}-${role}`,
           lat: coords.lat,
           lon: coords.lon,
+          name,
           label: `${name}${f ? t(`: ${metres(f.visibilityM)} visibility around ${clock(f.at)}`, `: ${clock(f.at)} के आसपास दृश्यता ${metres(f.visibilityM)}`) : ''}`,
           color: role === 'change' ? SIGNAL[live.level] : FOG_COLOR[level],
           radius: role === 'change' ? 9 : 7,
@@ -121,10 +122,13 @@ export function FogPage(_: PageProps) {
     ];
   });
 
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const checkNow = async () => {
     setChecking(true);
-    await client.queries.checkTrips();
+    const [{ errors }] = await Promise.all([client.queries.checkTrips(), new Promise((r) => setTimeout(r, 600))]);
     setChecking(false);
+    // Say it happened: a check that finds nothing new changes nothing on screen.
+    setCheckedAt(errors ? null : Date.now());
   };
 
   const top = active[0];
@@ -145,6 +149,11 @@ export function FogPage(_: PageProps) {
           {checking ? t('Checking', 'जाँच हो रही है') : t('Check now', 'अभी जाँचें')}
         </Button>
       </div>
+      {checkedAt && (
+        <p className="mt-1 text-right text-xs text-muted" role="status">
+          {t(`Checked ${agoT(t, new Date(checkedAt).toISOString())}: delays, riders' reports and the fog forecast`, `${agoT(t, new Date(checkedAt).toISOString())} जाँचा: देरी, यात्रियों की सूचना और कोहरे का पूर्वानुमान`)}
+        </p>
+      )}
       <p className="mt-1.5 text-base text-muted">
         {t('Two trains, one change. Know early if fog will cost you the connection.', 'दो ट्रेनें, एक बदलाव। पहले से जानिए कि कोहरे से कनेक्शन तो नहीं छूटेगा।')}
       </p>

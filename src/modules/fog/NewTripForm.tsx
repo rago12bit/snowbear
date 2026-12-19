@@ -144,7 +144,7 @@ export function NewTripForm({ onDone }: { onDone: () => void }) {
     if (pick && pick !== two.date) setTwo((x) => ({ ...x, date: pick }));
   }, [first?.arr, two.from, two.stops, direct]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // "12553 12:40, 15708 14:10": later trains from the change station, on the connection's day.
+  // "12556 03:15, 19037 04:45": later trains from the change station, on the connection's day.
   const parseAlts = () =>
     alts
       .split(',')
@@ -265,7 +265,7 @@ export function NewTripForm({ onDone }: { onDone: () => void }) {
                 </Field>
                 <Field
                   label={t('Later trains you could take instead', 'बाद की ट्रेनें जो आप ले सकते हैं')}
-                  hint={t('Number and time, e.g. 12553 12:40, 15708 14:10', 'नंबर और समय, जैसे 12553 12:40, 15708 14:10')}
+                  hint={t('Number and time, e.g. 12556 03:15, 19037 04:45', 'नंबर और समय, जैसे 12556 03:15, 19037 04:45')}
                 >
                   <Input value={alts} onChange={(e) => setAlts(e.target.value)} />
                 </Field>

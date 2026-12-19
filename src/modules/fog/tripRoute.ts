@@ -41,7 +41,8 @@ export function tripRoute(trip: Trip, live: ConnectionAssessment, places: Places
     {
       trainNo: trip.first.trainNo,
       dep: Date.parse(trip.first.scheduledDep),
-      arr: Date.parse(trip.first.scheduledArr) + (trip.first.delayMin ?? 0) * MIN,
+      // The likely arrival, so the marker reaches the station when every panel says it will.
+      arr: Date.parse(trip.first.scheduledArr) + Math.round(live.arrival.p50 ?? trip.first.delayMin ?? 0) * MIN,
     },
   ];
   let replan = false;

@@ -250,11 +250,12 @@ function seed() {
   insert('Trip', {
     label: 'Home for the holidays',
     first: { trainNo: '12560', from: 'New Delhi', to: 'Kanpur Central', scheduledDep: at(-240), scheduledArr: at(70), delayMin: 40, delayUpdatedAt: at(-12) },
-    second: { trainNo: '15004', from: 'Kanpur Central', to: 'Gorakhpur', scheduledDep: at(120), scheduledArr: at(520) },
+    // Real trains, each running this way through these stations in the timetable, so the map draws their track.
+    second: { trainNo: '12554', from: 'Kanpur Central', to: 'Gorakhpur Jn', scheduledDep: at(120), scheduledArr: at(520) },
     transferMin: 15,
     alternatives: [
-      { trainNo: '12553', scheduledDep: at(185) },
-      { trainNo: '15708', scheduledDep: at(260) },
+      { trainNo: '12556', scheduledDep: at(185) },
+      { trainNo: '19037', scheduledDep: at(260) },
     ],
     active: true,
   });
@@ -263,13 +264,13 @@ function seed() {
     first: { trainNo: '14235', from: 'Varanasi Jn', to: 'Lucknow', scheduledDep: at(-150), scheduledArr: at(150), delayMin: 20, delayUpdatedAt: at(-45) },
     second: { trainNo: '12229', from: 'Lucknow', to: 'Moradabad', scheduledDep: at(205), scheduledArr: at(520) },
     transferMin: 20,
-    alternatives: [{ trainNo: '12583', scheduledDep: at(330) }],
+    alternatives: [{ trainNo: '14205', scheduledDep: at(330) }],
     active: true,
   });
   insert('Trip', {
     label: 'Weekend trip',
     first: { trainNo: '12002', from: 'New Delhi', to: 'Agra Cantt', scheduledDep: at(600), scheduledArr: at(720), delayMin: 0, delayUpdatedAt: at(-2) },
-    second: { trainNo: '12180', from: 'Agra Cantt', to: 'Jaipur', scheduledDep: at(780), scheduledArr: at(1000) },
+    second: { trainNo: '12965', from: 'Agra Cantt', to: 'Jaipur', scheduledDep: at(780), scheduledArr: at(1000) },
     transferMin: 10,
     alternatives: [],
     active: true,

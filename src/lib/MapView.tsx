@@ -21,6 +21,8 @@ export interface Pin {
   onClick?: () => void;
   /** Ringed, for the one that's chosen. */
   selected?: boolean;
+  /** A name the map prints beside the pin; its own place names keep clear of the pin. */
+  name?: string;
   /** May merge with its neighbours into a count bubble when zoomed out (unless glowing or chosen). */
   group?: boolean;
   /** Lower is better: a bubble takes the colour of its best member. */
@@ -526,6 +528,8 @@ export function MapView({
   // On the night map, ink-coloured lines and dots turn light; colours that mean something stay.
   const night = dark && !!MAP_KEY && !awsFailed;
   const shownPins = useMemo(() => (night ? pins.map((p) => ({ ...p, color: nightInk(p.color) })) : pins), [pins, night]);
+  // Named pins become part of the map: its labels move off them, and it prints their names.
+  const marks = useMemo(() => pins.filter((p) => p.name).map((p) => ({ lat: p.lat, lon: p.lon, r: (p.radius ?? 8) + (p.glow ? 4 : 0), name: p.name })), [pins]);
   const shownLines = useMemo(() => (night ? lines.map((l) => ({ ...l, color: nightInk(l.color) })) : lines), [lines, night]);
   const start: [number, number] = pins[0] ? [pins[0].lat, pins[0].lon] : center;
   const all: [number, number][] = [...pins.map((p) => [p.lat, p.lon] as [number, number]), ...lines.flatMap((l) => l.points)];
@@ -549,7 +553,7 @@ export function MapView({
       <ZoomControl position={fill ? 'bottomright' : 'topleft'} />
       {(wheel ?? !!fill) ? <SmoothZoom /> : <SmoothZoom cooperative />}
       {MAP_KEY && !awsFailed ? (
-        <AwsBaseMap style="Standard" dark={dark} onFail={() => setAwsFailed(true)} />
+        <AwsBaseMap style="Standard" dark={dark} onFail={() => setAwsFailed(true)} marks={marks} />
       ) : tiles === 'quiet' ? (
         <>
           <TileLayer attribution={QUIET.attribution} url={QUIET.base} maxZoom={16} />
