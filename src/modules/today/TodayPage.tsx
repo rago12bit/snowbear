@@ -645,7 +645,7 @@ function Listen({
         'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm',
         speaking === lang ? 'border-ink bg-ink text-paper' : 'border-line bg-card text-ink hover:border-fog',
       )}
-      aria-label={t('Hear the day read out', 'आज का हाल सुनें')}
+      aria-label={speaking === lang ? t('Stop reading the day out', 'पढ़ना रोकें') : t('Listen to the day read out', 'आज का हाल सुनें')}
     >
       {speaking === lang ? <VolumeX size={15} /> : <Volume2 size={15} />}
       {speaking === lang ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
