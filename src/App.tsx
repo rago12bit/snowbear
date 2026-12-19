@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { flushSync } from 'react-dom';
 import { I18n } from 'aws-amplify/utils';
 import { signOut } from 'aws-amplify/auth';
 import { useAuthState } from './lib/auth';
@@ -10,14 +11,33 @@ import { cx } from './lib/ui';
 import { LangProvider, SIGN_IN_HINDI, useLang, useT } from './lib/i18n';
 import { WinterBackdrop } from './lib/WinterBackdrop';
 import { BearMark } from './modules/home/Bears';
-import type { TabId } from './lib/nav';
+import type { PageProps, TabId } from './lib/nav';
 
-// Each screen loads when first opened, so the first visit downloads only what it shows.
-const HomePage = lazy(() => import('./modules/home/HomePage').then((m) => ({ default: m.HomePage })));
-const TodayPage = lazy(() => import('./modules/today/TodayPage').then((m) => ({ default: m.TodayPage })));
-const FogPage = lazy(() => import('./modules/fog/FogPage').then((m) => ({ default: m.FogPage })));
-const AirPage = lazy(() => import('./modules/air/AirPage').then((m) => ({ default: m.AirPage })));
-const ReliefPage = lazy(() => import('./modules/relief/ReliefPage').then((m) => ({ default: m.ReliefPage })));
+// Each screen's code is its own download: the first screen comes first, the
+// rest follow once the app is idle, so switching never waits on a download.
+type Page = ComponentType<PageProps>;
+const LOADERS: Record<TabId, () => Promise<Page>> = {
+  home: () => import('./modules/home/HomePage').then((m) => m.HomePage),
+  today: () => import('./modules/today/TodayPage').then((m) => m.TodayPage),
+  fog: () => import('./modules/fog/FogPage').then((m) => m.FogPage),
+  air: () => import('./modules/air/AirPage').then((m) => m.AirPage),
+  relief: () => import('./modules/relief/ReliefPage').then((m) => m.ReliefPage),
+};
+const loaded: Partial<Record<TabId, Page>> = {};
+const loading: Partial<Record<TabId, Promise<Page>>> = {};
+const loadPage = (id: TabId): Promise<Page> =>
+  (loading[id] ??= LOADERS[id]().then((c) => (loaded[id] = c)));
+const lazyPage = (id: TabId) => lazy(() => loadPage(id).then((c) => ({ default: c })));
+const HomePage = lazyPage('home');
+const TodayPage = lazyPage('today');
+const FogPage = lazyPage('fog');
+const AirPage = lazyPage('air');
+const ReliefPage = lazyPage('relief');
+
+type ViewTransitionDoc = Document & { startViewTransition?: (update: () => Promise<void> | void) => { finished: Promise<void> } };
+/** Smooth screen changes where the browser can do them, and where motion is welcome. */
+const canTransition = () =>
+  typeof document !== 'undefined' && !!(document as ViewTransitionDoc).startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const TABS = [
   { id: 'home', short: 'Home', hi: 'होम', Icon: Snowflake, Page: HomePage },
@@ -88,10 +108,35 @@ function Gate() {
 
 function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => void }) {
   // A notification opens the app on its tab (?tab=fog), or, if already open, asks it to switch.
-  const [tab, setTab] = useState<TabId>(() => {
+  const [tab, setTabNow] = useState<TabId>(() => {
     const asked = new URLSearchParams(location.search).get('tab');
     return TABS.some((x) => x.id === asked) ? (asked as TabId) : 'home';
   });
+  const current = useRef(tab);
+  current.current = tab;
+  // Like moving between screens on a phone: the old screen glides away as the
+  // new one slides in from the side you're heading to, and the tab's pill follows.
+  const setTab = useCallback((id: TabId) => {
+    if (id === current.current) return;
+    const doc = document as ViewTransitionDoc;
+    if (!canTransition()) {
+      setTabNow(id);
+      return;
+    }
+    const order = (x: TabId) => TABS.findIndex((t) => t.id === x);
+    const root = document.documentElement;
+    root.dataset.nav = order(id) > order(current.current) ? 'forward' : 'back';
+    const vt = doc.startViewTransition!(async () => {
+      await loadPage(id);
+      flushSync(() => setTabNow(id));
+    });
+    void vt.finished.finally(() => delete root.dataset.nav);
+  }, []);
+  // The other screens download in the background once this one is up.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1200));
+    idle(() => TABS.forEach((x) => void loadPage(x.id)));
+  }, []);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === 'open-tab' && TABS.some((x) => x.id === e.data.tab)) setTab(e.data.tab);
@@ -99,7 +144,8 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
     navigator.serviceWorker?.addEventListener('message', onMessage);
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
   }, []);
-  const { Page } = TABS.find((x) => x.id === tab)!;
+  // Once downloaded, render the screen directly so it never flashes a loading state.
+  const Page = loaded[tab] ?? TABS.find((x) => x.id === tab)!.Page;
   const t = useT();
 
   return (
@@ -109,7 +155,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       {/* Desktop: a frosted rail on the left */}
       <nav
         aria-label={t('Sections', 'विभाग')}
-        className="glass sticky top-0 z-20 hidden h-dvh w-[96px] shrink-0 flex-col items-center border-r border-white/70 py-5 shadow-[6px_0_30px_-20px_rgb(27_79_163/0.5)] lg:flex"
+        className="app-rail glass sticky top-0 z-20 hidden h-dvh w-[96px] shrink-0 flex-col items-center border-r border-white/70 py-5 shadow-[6px_0_30px_-20px_rgb(27_79_163/0.5)] lg:flex"
       >
         <button onClick={() => setTab('home')} className="group mb-6 flex flex-col items-center gap-1" aria-label={t('Snowbear home', 'स्नोबेयर होम')}>
           <BearMark className="h-10 w-10 transition-transform duration-300 group-hover:-translate-y-0.5" />
@@ -133,7 +179,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       </nav>
 
       {/* Phone: compact header */}
-      <header className="glass sticky top-0 z-[1100] flex h-12 shrink-0 items-center justify-between border-b border-white/70 px-4 lg:hidden">
+      <header className="app-top glass sticky top-0 z-[1100] flex h-12 shrink-0 items-center justify-between border-b border-white/70 px-4 lg:hidden">
         <button onClick={() => setTab('home')} className="flex items-center gap-1.5">
           <BearMark className="h-7 w-7" />
           <span className="board text-xl text-ink">Snowbear</span>
@@ -175,7 +221,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
           </div>
         )}
         <main className="flex min-h-0 flex-1 flex-col pb-[calc(64px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:pb-0">
-          <div key={tab} className="page-in flex min-h-0 flex-1 flex-col">
+          <div key={tab} className={cx('page-stage flex min-h-0 flex-1 flex-col', !canTransition() && 'page-in')}>
             <Suspense fallback={<ScreenLoading />}>
               <Page goTo={setTab} />
             </Suspense>
@@ -187,7 +233,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
       <nav
         aria-label={t('Sections', 'विभाग')}
         style={{ gridTemplateColumns: `repeat(${TABS.length}, minmax(0, 1fr))` }}
-        className="glass fixed inset-x-0 bottom-0 z-[1100] grid border-t border-white/70 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="app-tabs glass fixed inset-x-0 bottom-0 z-[1100] grid border-t border-white/70 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {TABS.map((x) => (
           <button
@@ -196,7 +242,7 @@ function Shell({ account, onSignOut }: { account?: string; onSignOut?: () => voi
             aria-current={tab === x.id ? 'page' : undefined}
             className={cx('flex h-16 flex-col items-center justify-center gap-1 text-xs', tab === x.id ? 'font-semibold text-ice-deep' : 'text-muted')}
           >
-            <span className={cx('rounded-full px-3.5 py-1 transition-colors duration-200', tab === x.id && 'btn-ice text-white')}>
+            <span className={cx('rounded-full px-3.5 py-1 transition-colors duration-200', tab === x.id && 'tab-pill btn-ice text-white')}>
               <x.Icon size={20} strokeWidth={tab === x.id ? 2.2 : 1.8} />
             </span>
             {t(x.short, x.hi)}
@@ -214,7 +260,7 @@ function RailButton({ active, onClick, Icon, label }: { active: boolean; onClick
       aria-current={active ? 'page' : undefined}
       className={cx('group flex w-[80px] flex-col items-center gap-1 rounded-xl py-1.5 text-xs', active ? 'font-semibold text-ice-deep' : 'text-muted hover:text-ink')}
     >
-      <span className={cx('rounded-full px-4 py-1.5 transition-colors duration-200', active ? 'btn-ice text-white' : 'group-hover:bg-white')}>
+      <span className={cx('rounded-full px-4 py-1.5 transition-colors duration-200', active ? 'rail-pill btn-ice text-white' : 'group-hover:bg-white')}>
         <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
       </span>
       {label}
