@@ -51,6 +51,8 @@ export function ReliefPage(_: PageProps) {
   // The give and ask flows choose a place from the map as well as from lists.
   const [mapChoice, setMapChoice] = useState<string | null>(null);
   const [giveStep, setGiveStep] = useState(1);
+  // A request tapped on the home card: Give opens on that shelter, kind and count.
+  const [givePreset, setGivePreset] = useState<{ kind: ItemKind; qty: number } | null>(null);
 
   useEffect(() => {
     currentUserId().then(setMe);
@@ -112,10 +114,16 @@ export function ReliefPage(_: PageProps) {
   const hold = (id: string) => act(() => client.mutations.holdBundle({ bundleId: id }));
   const retarget = (id: string, needId: string, claimedFor?: number) => act(() => client.mutations.retargetBundle({ bundleId: id, needId, claimedFor }));
 
+  const giveTo = (a: Ask) => {
+    go('give');
+    setMapChoice(a.shelterId);
+    setGivePreset({ kind: a.kind, qty: a.left });
+  };
   const go = (m: Mode) => {
     setMode(m);
     setSelected(null);
     setMapChoice(null);
+    setGivePreset(null);
     setPicked(m === 'point' ? { lat: here.lat, lon: here.lon } : null);
     setError(null);
   };
@@ -277,9 +285,11 @@ export function ReliefPage(_: PageProps) {
             actions={
               <Button
                 onClick={() => {
+                  const a = asksAt(detail.id)[0];
                   setMode('give');
                   setSelected(null);
                   setMapChoice(detail.id);
+                  setGivePreset(a ? { kind: a.kind, qty: a.left } : null);
                 }}
               >
                 <HandHeart size={16} /> Give here
@@ -289,7 +299,7 @@ export function ReliefPage(_: PageProps) {
         ) : detailPoint ? (
           <PointDetail point={detailPoint} ctx={ctx} onBack={() => setSelected(null)} />
         ) : mode === 'give' ? (
-          <GiveFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onStep={setGiveStep} onDone={() => go('home')} />
+          <GiveFlow ctx={ctx} choice={mapChoice} setChoice={setMapChoice} onStep={setGiveStep} onDone={() => go('home')} preset={givePreset} />
         ) : mode === 'deliver' ? (
           <DeliverFlow ctx={ctx} suggestions={suggestions} mine={mine} needs={needs} bundles={bundles} onBack={() => go('home')} />
         ) : mode === 'bed' ? (
@@ -299,7 +309,7 @@ export function ReliefPage(_: PageProps) {
         ) : mode === 'point' ? (
           <PointFlow ctx={ctx} picked={picked} setPicked={setPicked} onDone={() => go('home')} />
         ) : (
-          <Home ctx={ctx} go={go} onPick={setSelected} mine={mine.length} changed={changed} />
+          <Home ctx={ctx} go={go} giveTo={giveTo} onPick={setSelected} mine={mine} changed={changed} />
         )}
       </div>
 
@@ -364,21 +374,21 @@ function WhereFrom({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function HelplineBar({ ctx }: { ctx: Ctx }) {
+function HelplineBar({ ctx, light = false }: { ctx: Ctx; light?: boolean }) {
   const h = ctx.helpline;
   return (
-    <div className="flex items-start gap-3 rounded-2xl bg-ink p-3.5 text-paper">
-      <Phone size={18} className="mt-0.5 shrink-0 text-sodium" />
+    <div className={cx('flex items-start gap-3 rounded-2xl p-3.5', light ? 'border border-white bg-white/70 text-ink' : 'bg-ink text-paper')}>
+      <Phone size={18} className={cx('mt-0.5 shrink-0', light ? 'text-ice' : 'text-sodium')} />
       <div className="min-w-0 text-sm">
         <p>
           <b>Someone sleeping out in the cold?</b> Call the government shelter helpline and a rescue team takes them to a shelter.
         </p>
         <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-          <a href={tel(h?.tollFree ?? HELPLINE)} className="font-semibold text-white underline underline-offset-2">
+          <a href={tel(h?.tollFree ?? HELPLINE)} className={cx('font-semibold underline underline-offset-2', light ? 'text-ink' : 'text-white')}>
             Call {h?.tollFree ?? HELPLINE}, free, day and night
           </a>
           {h?.whatsapp && (
-            <a href={`https://wa.me/91${h.whatsapp}`} target="_blank" rel="noreferrer" className="text-white/85 underline underline-offset-2">
+            <a href={`https://wa.me/91${h.whatsapp}`} target="_blank" rel="noreferrer" className={cx('underline underline-offset-2', light ? 'text-muted' : 'text-white/85')}>
               WhatsApp {h.whatsapp}
             </a>
           )}
@@ -388,12 +398,21 @@ function HelplineBar({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => void; onPick: (id: string) => void; mine: number; changed: number }) {
-  const choices: { m: Mode; Icon: typeof HandHeart; title: string; sub: string }[] = [
-    { m: 'give', Icon: HandHeart, title: 'Give warm clothes', sub: 'Drop blankets or jackets at a shelter or a drive near you' },
-    { m: 'deliver', Icon: Truck, title: 'Deliver a load', sub: changed ? `${changed === 1 ? 'A pickup needs' : `${changed} pickups need`} a new destination` : mine ? `You have ${mine} pickup${mine > 1 ? 's' : ''} on the go` : 'Carry donations to the shelters that asked' },
-    { m: 'bed', Icon: BedDouble, title: 'Find a warm bed', sub: 'The nearest night shelter with space tonight' },
-  ];
+function Home({
+  ctx,
+  go,
+  giveTo,
+  onPick,
+  mine,
+  changed,
+}: {
+  ctx: Ctx;
+  go: (m: Mode) => void;
+  giveTo: (a: Ask) => void;
+  onPick: (id: string) => void;
+  mine: Bundle[];
+  changed: number;
+}) {
   // Most urgent first: cold tonight, items still needed, and how long they've waited.
   const asks = [...ctx.openAsks].sort((a, b) => (ctx.urgency.get(a.id)?.rank ?? 99) - (ctx.urgency.get(b.id)?.rank ?? 99));
   return (
@@ -401,28 +420,27 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
       <h1 className="board text-3xl">Blanket Run</h1>
       <p className="mt-1.5 text-base text-muted">Get warm clothes to the night shelters that need them, or find a bed for someone out in the cold.</p>
 
-      <div className="mt-5 space-y-2.5">
-        {choices.map(({ m, Icon, title, sub }) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => go(m)}
-            className="group flex w-full items-center gap-3.5 rounded-2xl border border-white bg-card p-4 text-left shadow-[0_12px_30px_-20px_rgb(27_79_163/0.55)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-18px_rgb(27_79_163/0.6)]"
-          >
-            <span className="btn-ice grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white">
-              <Icon size={21} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="board block text-2xl text-ink">{title}</span>
-              <span className="block text-sm text-muted">{sub}</span>
-            </span>
-            <ChevronRight size={20} className="shrink-0 text-ice transition-transform group-hover:translate-x-0.5" />
-          </button>
-        ))}
+      <GapCard ctx={ctx} asks={asks} mine={mine} changed={changed} go={go} giveTo={giveTo} />
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => go('deliver')} className="relief-alt group">
+          <Truck size={18} className="shrink-0 text-ice" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">Deliver a load</span>
+            <span className="block truncate text-xs text-muted">{mine.length ? `${mine.length} on the go` : 'Carry to shelters'}</span>
+          </span>
+        </button>
+        <button type="button" onClick={() => go('bed')} className="relief-alt group">
+          <BedDouble size={18} className="shrink-0 text-ice" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">Find a warm bed</span>
+            <span className="block truncate text-xs text-muted">Nearest with space</span>
+          </span>
+        </button>
       </div>
 
-      <div className="mt-4">
-        <HelplineBar ctx={ctx} />
+      <div className="mt-3">
+        <HelplineBar ctx={ctx} light />
       </div>
 
       <section className="mt-7">
@@ -498,6 +516,118 @@ function Home({ ctx, go, onPick, mine, changed }: { ctx: Ctx; go: (m: Mode) => v
   );
 }
 
+/** The last figure each counter showed: the home view is rebuilt after a give, and the count should run from there. */
+const lastShown = new Map<string, number>();
+
+/** A number that counts to its new value, so a give or a delivery landing shows. */
+function Count({ id, value }: { id: string; value: number }) {
+  const [shown, setShown] = useState(() => lastShown.get(id) ?? value);
+  useEffect(() => {
+    lastShown.set(id, value);
+  }, [id, value]);
+  useEffect(() => {
+    if (shown === value) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setShown(value);
+    const from = shown;
+    const start = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / 700);
+      setShown(Math.round(from + (value - from) * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <span className="tabular-nums">{shown}</span>;
+}
+
+const clockAt = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+
+/** Tonight's gap: what the shelters still need, the one request to answer first, and your own pickups. */
+function GapCard({
+  ctx,
+  asks,
+  mine,
+  changed,
+  go,
+  giveTo,
+}: {
+  ctx: Ctx;
+  asks: Ask[];
+  mine: Bundle[];
+  changed: number;
+  go: (m: Mode) => void;
+  giveTo: (a: Ask) => void;
+}) {
+  if (ctx.status !== 'ready' && asks.length === 0) return null;
+  const total = asks.reduce((n, a) => n + a.left, 0);
+  const shelters = new Set(asks.map((a) => a.shelterId)).size;
+  const lowsNow = [...new Set(asks.map((a) => a.shelterId))].map((id) => ctx.lows[id]?.low).filter((x): x is number => x != null);
+  const coldest = lowsNow.length ? Math.round(Math.min(...lowsNow)) : null;
+  const top = asks[0];
+  const topShelter = top && ctx.shelterById.get(top.shelterId);
+  const waited = top ? ctx.urgency.get(top.id)?.waitedH : undefined;
+  const holds = mine.filter((b) => b.claimedAt).map((b) => heldUntil(b.claimedAt!)).sort((a, b) => a - b);
+  const pickupLine =
+    changed > 0
+      ? `${changed === 1 ? 'Your pickup needs' : `${changed} of your pickups need`} a new destination`
+      : mine.length
+        ? `Your pickup${mine.length > 1 ? 's' : ''}: ${holds.length ? `held until ${clockAt(holds[0])}` : 'on the go'}`
+        : null;
+
+  if (!top || !topShelter)
+    return (
+      <section className="relief-gap is-covered mt-5 rounded-3xl px-5 py-5">
+        <p className="relief-gap-dim flex items-center gap-2 text-sm">
+          <CheckCircle2 size={16} /> Tonight{coldest !== null ? `, ${coldest}°C` : ''}
+        </p>
+        <p className="board mt-1 text-[30px] leading-tight sm:text-[36px]">Every shelter is covered tonight</p>
+        <p className="mt-1.5 text-base opacity-85">Nothing is asking right now. Clothes left at a drive go wherever the next request comes from.</p>
+        <button type="button" onClick={() => go('give')} className="relief-gap-go mt-4">
+          <HandHeart size={18} /> Give warm clothes
+        </button>
+        {pickupLine && (
+          <button type="button" onClick={() => go('deliver')} className="relief-gap-pickup mt-3">
+            <Truck size={15} /> {pickupLine} <ChevronRight size={15} />
+          </button>
+        )}
+      </section>
+    );
+
+  const what = KIND_LABEL[top.kind].toLowerCase();
+  return (
+    <section className="departures mt-5 rounded-3xl px-5 py-5">
+      <p className="departures-dim text-sm">Still needed tonight{coldest !== null ? `, down to ${coldest}°C` : ''}</p>
+      <p className="board mt-1 text-[34px] leading-tight sm:text-[40px]">
+        <Count id="gap" value={total} /> item{total === 1 ? '' : 's'}, {shelters} shelter{shelters === 1 ? '' : 's'}
+      </p>
+
+      <div className="mt-4 rounded-2xl bg-white/[0.07] p-3.5">
+        <p className="departures-dim text-xs">Most urgent</p>
+        <p className="mt-0.5 text-lg leading-snug font-semibold">
+          {topShelter.name} needs {plural(top.left, top.kind)}
+        </p>
+        <p className="departures-dim mt-0.5 text-sm">
+          {km(ctx.dist(topShelter))} away
+          {waited != null && waited >= 12 ? `, waiting ${waited < 48 ? `${Math.round(waited)} h` : `${Math.round(waited / 24)} days`}` : ''}
+          {ctx.lows[topShelter.id] ? `, ${Math.round(ctx.lows[topShelter.id].low)}°C tonight` : ''}
+        </p>
+        <button type="button" onClick={() => giveTo(top)} className="relief-gap-go mt-3">
+          <HandHeart size={18} /> Give {top.kind === 'other' ? 'clothes' : what} there
+        </button>
+      </div>
+
+      {pickupLine && (
+        <button type="button" onClick={() => go('deliver')} className="relief-gap-pickup mt-3">
+          <Truck size={15} /> {pickupLine} <ChevronRight size={15} />
+        </button>
+      )}
+      {asks.length > 1 && <p className="departures-dim mt-3 text-xs">Or give anything else from the list below, or to a collection drive.</p>}
+    </section>
+  );
+}
+
 /** How long a request has waited, once it's been a while. */
 function Waited({ hours }: { hours?: number }) {
   if (hours == null || hours < 12) return null;
@@ -533,6 +663,7 @@ function GiveFlow({
   setChoice,
   onStep,
   onDone,
+  preset,
 }: {
   ctx: Ctx;
   choice: string | null;
@@ -540,11 +671,13 @@ function GiveFlow({
   /** Tells the page which step is showing, so the map's hint can follow it. */
   onStep: (step: number) => void;
   onDone: () => void;
+  /** What a tapped request asked for. */
+  preset?: { kind: ItemKind; qty: number } | null;
 }) {
   const [step, setStep] = useState(1);
   useEffect(() => onStep(step), [step, onStep]);
-  const [kind, setKind] = useState<ItemKind>('blanket');
-  const [qty, setQty] = useState(10);
+  const [kind, setKind] = useState<ItemKind>(preset?.kind ?? 'blanket');
+  const [qty, setQty] = useState(preset ? Math.min(preset.qty, 50) : 10);
   const [busy, setBusy] = useState(false);
 
   // Choosing a place on the map moves you on to handing over.

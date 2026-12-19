@@ -149,10 +149,10 @@ const checks = [
   }],
   ['Blankets: give flow, three steps to a thank-you', () => run(`
     await tab('Blankets');
-    await press(/^Give warm clothes/);
-    await press(/^Next: where to take them/);
-    const row = $$('button', main()).find((b) => /needed/.test(b.textContent) && /away/.test(b.textContent));
-    expect(row, 'no shelter asking'); row.click(); await sleep(900);
+    expect(/62 items, 3 shelters/.test(text()), 'no gap card');
+    // The most urgent request opens Give with its shelter, kind and count already set.
+    await press(/^Give caps there/);
+    await press(/^Next: take them to Fatehpuri/);
     await press(/^I've handed them over/); await sleep(800);
     expect(/Thank you/.test(text()), 'no thank-you');
     await press(/^Done$/);
