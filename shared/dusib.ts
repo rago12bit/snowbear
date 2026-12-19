@@ -34,6 +34,8 @@ export interface OfficialShelterRecord extends Omit<ReportRow, 'nsid'> {
 export interface ShelterReport {
   source: string;
   reportUpdated: string | null;
+  /** The nights the report's seven counts are for, oldest first (YYYY-MM-DD). */
+  dates?: string[];
   built: string;
   helpline: { tollFree: string; whatsapp: string; controlRoom: string[] };
   shelters: OfficialShelterRecord[];

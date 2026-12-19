@@ -68,10 +68,13 @@ export const handler = async (): Promise<{ shelters: number; reportUpdated: stri
   // Never replace a good list with a broken one.
   if (next.shelters.length < base.shelters.length * 0.6) throw new Error(`only ${next.shelters.length} shelters, was ${base.shelters.length}`);
 
+  // Which night each of the seven counts is for, so the app can say so.
+  const dates = reportDates(page);
+  if (dates.length === 7) next.dates = dates;
   const record = { id: 'latest', report: JSON.stringify(next), reportUpdated: next.reportUpdated, built: next.built };
   if (stored) await must(client.models.ShelterReport.update(record), 'update shelter report');
   else await must(client.models.ShelterReport.create(record), 'create shelter report');
-  const nightsKept = await keepNights(client, rows, reportDates(page));
+  const nightsKept = await keepNights(client, rows, dates);
   return { shelters: next.shelters.length, reportUpdated: next.reportUpdated, lookedUp: details.size, placedByName: placed, searches, nightsKept };
 };
 

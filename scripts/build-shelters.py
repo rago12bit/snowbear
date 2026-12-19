@@ -166,6 +166,8 @@ json.dump(
     {
         'source': BASE,
         'reportUpdated': text(updated.group(1)) if updated else None,
+        # The nights the seven counts are for, oldest first (column heads read DD/MM/YYYY).
+        'dates': [f'{y}-{m}-{d}' for d, m, y in re.findall(r'<td colspan="2">\s*(\d{2})/(\d{2})/(\d{4})\s*</td>', report[report.find('Capacity</td>'):][:2000])][:7],
         'built': datetime.now(timezone.utc).isoformat(timespec='minutes'),
         'helpline': {'tollFree': '14461', 'whatsapp': '9871013284', 'controlRoom': ['011-23378789', '011-23370560']},
         'shelters': out,

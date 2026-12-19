@@ -15,6 +15,9 @@ import {
   WHO_LABEL,
   directionsTo,
   bedsTonight,
+  lastCount,
+  nightLabel,
+  STALE_NIGHTS,
   plural,
   tel,
   typeLabel,
@@ -178,7 +181,7 @@ export function ReliefPage(_: PageProps) {
         glow: asking.has(s.id) && !bedMode,
         selected: s.id === chosen,
         onClick: () => pickOnMap(s.id),
-        // 303 shelters pile up over central Delhi: merge neighbours until zoomed in.
+        // Over 300 shelters pile up over central Delhi: merge neighbours until zoomed in.
         group: true,
         rank: !odds ? 3 : odds.chance >= 0.8 ? 0 : odds.chance >= 0.4 ? 1 : 2,
       };
@@ -240,6 +243,7 @@ export function ReliefPage(_: PageProps) {
     setPosterFor,
     helpline: official?.helpline,
     updated: official?.reportUpdated ?? null,
+    dates: official?.dates,
     plainNeeds,
     plainBundles,
     urgency,
@@ -266,6 +270,7 @@ export function ReliefPage(_: PageProps) {
             distance={dist(detail)}
             helpline={detail.official ? (official?.helpline.tollFree ?? HELPLINE) : undefined}
             updated={official?.reportUpdated}
+            dates={official?.dates}
             onBack={() => setSelected(null)}
             actions={
               <Button
@@ -331,6 +336,7 @@ interface Ctx {
   setPosterFor: (p: Point) => void;
   helpline?: { tollFree: string; whatsapp: string; controlRoom: string[] };
   updated: string | null;
+  dates?: string[];
   plainNeeds: PlainNeed[];
   plainBundles: PlainBundle[];
   urgency: Map<string, { perItem: number; waitedH: number; rank: number }>;
@@ -870,14 +876,69 @@ function Reroute({ ctx, bundle, to }: { ctx: Ctx; bundle: Bundle; to?: AnyShelte
 
 // ---------- Find a bed ----------
 
+/** How far counts as near when looking for a bed tonight, in km. */
+const NEAR_KM = 5;
+
 function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => void; onBack: () => void }) {
   const [who, setWho] = useState<'all' | 'women' | 'families'>('all');
-  // Nearest shelters where a bed is reasonably likely tonight.
-  const list = ctx.nearest
+  // Every shelter of this kind, nearest first, with its latest count and, if
+  // that count is recent enough to go by, the chance of a bed tonight.
+  const rows = ctx.nearest
     .filter((s) => !!s.official && (who === 'all' || whoFor(s.official.purpose, s.name) === who))
-    .map((s) => ({ s, odds: bedsTonight(s.official!, ctx.lows[s.id]?.low) }))
-    .filter((x): x is { s: AnyShelter; odds: NonNullable<typeof x.odds> } => !!x.odds && x.odds.chance >= 0.3)
-    .slice(0, 12);
+    .map((s) => {
+      const o = s.official!;
+      const count = lastCount(o, ctx.dates);
+      const stale = !count || count.nightsBehind >= STALE_NIGHTS;
+      return { s, o, count, stale, km: ctx.dist(s), odds: stale ? null : bedsTonight(o, ctx.lows[s.id]?.low) };
+    });
+  const likely = rows.filter((r) => !!r.odds && r.odds.chance >= 0.3);
+  const near = likely.filter((r) => r.km <= NEAR_KM).slice(0, 12);
+  const further = likely.filter((r) => r.km > NEAR_KM).slice(0, near.length ? 3 : 5);
+  // Nothing near is likely: say so, and which nearby shelters are still worth a call, and why.
+  const unsure = rows.filter((r) => r.km <= NEAR_KM && !likely.includes(r) && r.o.agencyPhone).slice(0, 3);
+  const helpline = ctx.helpline?.tollFree ?? HELPLINE;
+
+  const counted = (r: (typeof rows)[number]) =>
+    r.count?.date ? `, count from the night of ${nightLabel(r.count.date)}` : '';
+  const why = (r: (typeof rows)[number]) =>
+    !r.count
+      ? 'No count reported this week'
+      : r.stale
+        ? `Not reported since the night of ${r.count.date ? nightLabel(r.count.date) : `${r.count.nightsBehind + 1} nights ago`}`
+        : `Only ${chanceText(r.odds?.chance ?? 0)} chance of a bed, about ${r.odds?.free ?? 0} free`;
+  const callButton = (r: (typeof rows)[number]) =>
+    r.o.agencyPhone ? (
+      <a
+        href={tel(r.o.agencyPhone)}
+        onClick={(e) => e.stopPropagation()}
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-frost text-ice-deep transition-colors hover:bg-ice hover:text-white"
+        aria-label={`Call ${r.o.agency ?? 'the shelter'}`}
+      >
+        <Phone size={17} />
+      </a>
+    ) : undefined;
+  const likelyRow = (r: (typeof likely)[number]) => {
+    const kind = whoFor(r.o.purpose, r.o.name);
+    return (
+      <PlaceRow
+        key={r.s.id}
+        title={r.s.name}
+        sub={`${km(r.km)} away, ${typeLabel(r.o.type).toLowerCase()}${counted(r)}`}
+        badges={
+          <>
+            <Pill tone={r.odds!.chance >= 0.8 ? 'go' : 'sodium'}>
+              <BedDouble size={12} /> {chanceText(r.odds!.chance)} chance, about {r.odds!.free} free
+            </Pill>
+            {kind !== 'general' && <Pill>{WHO_LABEL[kind]}</Pill>}
+            <ColdPill cold={ctx.lows[r.s.id]} />
+          </>
+        }
+        onClick={() => onPick(r.s.id)}
+        right={callButton(r)}
+      />
+    );
+  };
+
   return (
     <div>
       <Steps at={1} of={1} title="Find a warm bed" onBack={onBack} />
@@ -899,43 +960,28 @@ function BedFlow({ ctx, onPick, onBack }: { ctx: Ctx; onPick: (id: string) => vo
         ))}
       </div>
       <div className="mt-3 space-y-2">
-        {list.length === 0 && <Empty>No shelter of this kind is likely to have a bed tonight. Call {ctx.helpline?.tollFree ?? HELPLINE}; they place people every night.</Empty>}
-        {list.map(({ s, odds }) => {
-          const o = s.official!;
-          const kind = whoFor(o.purpose, o.name);
-          return (
-            <PlaceRow
-              key={s.id}
-              title={s.name}
-              sub={`${km(ctx.dist(s))} away, ${typeLabel(o.type).toLowerCase()}`}
-              badges={
-                <>
-                  <Pill tone={odds.chance >= 0.8 ? 'go' : 'sodium'}>
-                    <BedDouble size={12} /> {chanceText(odds.chance)} chance, about {odds.free} free
-                  </Pill>
-                  {kind !== 'general' && <Pill>{WHO_LABEL[kind]}</Pill>}
-                  <ColdPill cold={ctx.lows[s.id]} />
-                </>
-              }
-              onClick={() => onPick(s.id)}
-              right={
-                o.agencyPhone ? (
-                  <a
-                    href={tel(o.agencyPhone)}
-                    onClick={(e) => e.stopPropagation()}
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-frost text-ice-deep transition-colors hover:bg-ice hover:text-white"
-                    aria-label={`Call ${o.agency ?? 'the shelter'}`}
-                  >
-                    <Phone size={17} />
-                  </a>
-                ) : undefined
-              }
-            />
-          );
-        })}
+        {likely.length === 0 && <Empty>No shelter of this kind is likely to have a bed tonight. Call {helpline}; they place people every night.</Empty>}
+        {likely.length > 0 && near.length === 0 && (
+          <div className="rounded-2xl border border-sodium/40 bg-sodium/10 p-3.5" role="status">
+            <p className="font-semibold">None within {NEAR_KM} km is likely to have a free bed tonight.</p>
+            <p className="mt-1 text-sm">
+              Call {helpline} first; they place people every night.{unsure.length ? ' These nearby shelters may still have room, so call before going:' : ''}
+            </p>
+          </div>
+        )}
+        {near.length === 0 &&
+          unsure.map((r) => (
+            <PlaceRow key={r.s.id} title={r.s.name} sub={`${km(r.km)} away. ${why(r)}`} onClick={() => onPick(r.s.id)} right={callButton(r)} />
+          ))}
+        {near.map(likelyRow)}
+        {further.length > 0 && (
+          <p className="pt-2 text-sm font-medium text-muted">{near.length ? 'Further away' : `Likely to have room, more than ${NEAR_KM} km away`}</p>
+        )}
+        {further.map(likelyRow)}
       </div>
       <p className="mt-4 text-xs text-muted">
-        The chance of a bed comes from each shelter's last 7 nights{ctx.updated ? ` in the report of ${ctx.updated}` : ''}, with a few more guests expected on a cold night. Call ahead to be sure.
+        The chance of a bed comes from each shelter's last 7 nights{ctx.updated ? ` in the report of ${ctx.updated}` : ''}, with a few more guests expected on a cold night. A count {STALE_NIGHTS} or more
+        nights old isn't used, and a night DUSIB didn't report counts as unknown, not empty. Call ahead to be sure.
       </p>
     </div>
   );
