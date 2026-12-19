@@ -21,7 +21,7 @@ function readDate(d: string, m: string, y: string): string | null {
   const month = /^\d+$/.test(m) ? Number(m) : MONTHS.indexOf(m.slice(0, 3).toLowerCase()) + 1;
   const year = y.length === 2 ? 2000 + Number(y) : Number(y);
   const day = Number(d);
-  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2020 && year <= 2100)) return null;
+  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2010 && year <= 2100)) return null;
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
@@ -30,10 +30,10 @@ function readOne(text: string, isStation: (code: string) => boolean): TicketLeg 
   const train = text.match(/\b(?:TRN|TRAIN|Train\s*No\.?(?:\s*\/\s*Name)?)\s*[:.\-]?\s*(\d{5})\b/i)?.[1];
   const day = text.match(/\b(?:DOJ|Date\s*of\s*Journey|Journey\s*Date)\s*[:.\-]?\s*(\d{1,2})[-/. ]([A-Za-z]{3,9}|\d{1,2})[-/. ](\d{4}|\d{2})\b/i);
   const date = day ? readDate(day[1], day[2], day[3]) : null;
-  // "NDLS-CNB" in the SMS; "(NDLS)" ... "(CNB)" on an e-ticket.
+  // "NDLS-CNB" or "NDLS TO CNB" in the SMS; "(NDLS)" ... "(CNB)" on an e-ticket.
   let from: string | undefined;
   let to: string | undefined;
-  for (const m of text.matchAll(/\b([A-Z]{2,5})\s*-\s*([A-Z]{2,5})\b/g)) {
+  for (const m of text.matchAll(/\b([A-Z]{2,5})\s*(?:-|\s(?:TO|to)\s)\s*([A-Z]{2,5})\b/g)) {
     if (isStation(m[1]) && isStation(m[2])) {
       [from, to] = [m[1], m[2]];
       break;
