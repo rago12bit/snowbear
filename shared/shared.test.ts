@@ -691,13 +691,16 @@ test('riders: the newest reports from this run, read together; one wrong figure 
   const r = (delayMin: number, minAgo: number) => ({ delayMin, reportedAt: t(-minAgo) });
   assert.equal(crowdDelay(leg, [], nowMs), null);
   // Median of the newest cluster; a troll's 600 is outvoted.
-  assert.deepEqual(crowdDelay(leg, [r(40, 5), r(600, 8), r(38, 12), r(10, 90)], nowMs), { delayMin: 40, reportedAt: t(-5), riders: 3 });
+  assert.deepEqual(crowdDelay(leg, [r(40, 5), r(600, 8), r(38, 12), r(10, 90)], nowMs), { delayMin: 40, reportedAt: t(-5), riders: 3, agree: 2, onboard: 0 });
   // Too old, or from the run a day earlier, doesn't count.
   assert.equal(crowdDelay(leg, [r(40, 4 * 60)], nowMs), null);
   const tomorrow = { ...leg, scheduledDep: t(24 * 60 - 150), scheduledArr: t(24 * 60 + 150) };
   assert.equal(crowdDelay(tomorrow, [r(40, 5)], nowMs), null);
   // One rider counts once: their newest report.
-  assert.deepEqual(crowdDelay(leg, [{ rider: 'x', ...r(40, 5) }, { rider: 'x', ...r(10, 8) }, { rider: 'y', ...r(38, 9) }], nowMs), { delayMin: 39, reportedAt: t(-5), riders: 2 });
+  assert.deepEqual(crowdDelay(leg, [{ rider: 'x', ...r(40, 5) }, { rider: 'x', ...r(10, 8) }, { rider: 'y', ...r(38, 9) }], nowMs), { delayMin: 39, reportedAt: t(-5), riders: 2, agree: 2, onboard: 0 });
+  // A report placed on the line by the phone counts twice.
+  assert.deepEqual(crowdDelay(leg, [{ ...r(60, 5), onboard: true }, r(30, 7), r(35, 9)], nowMs), { delayMin: 48, reportedAt: t(-5), riders: 3, agree: 0, onboard: 1 });
+  assert.equal(crowdDelay(leg, [{ ...r(60, 5), onboard: true }, r(58, 7), r(30, 9)], nowMs)?.delayMin, 59);
   // Riders' figure replaces the trip's own only when newer.
   const crowd = crowdDelay(leg, [r(40, 5)], nowMs);
   assert.equal(withCrowd({ ...leg, delayMin: 20, delayUpdatedAt: t(-45) }, crowd).delayMin, 40);

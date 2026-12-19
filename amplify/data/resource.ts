@@ -54,6 +54,8 @@ const schema = a
         delayMin: a.integer().required(),
         reportedAt: a.datetime().required(),
         rider: a.string().required(),
+        /** Worked out from the rider's phone on the train, checked against the route. */
+        onboard: a.boolean(),
         owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
       })
       .secondaryIndexes((index) => [index('trainNo').sortKeys(['reportedAt']).queryField('delayReportsByTrain')])

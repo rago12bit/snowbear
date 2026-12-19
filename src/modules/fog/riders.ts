@@ -8,7 +8,7 @@ type Report = RiderReport & { id: string; rider: string };
 const myKey = async (trainNo: string) => riderKey(await currentUserId(), trainNo);
 
 // Never the owner: who reported stays with the rider.
-const FIELDS = ['id', 'rider', 'delayMin', 'reportedAt'] as const;
+const FIELDS = ['id', 'rider', 'delayMin', 'reportedAt', 'onboard'] as const;
 type ByTrain = (
   key: { trainNo: string; reportedAt?: { gt: string } },
   opts: { selectionSet: typeof FIELDS; limit: number },
@@ -17,22 +17,22 @@ const byTrain = (key: Parameters<ByTrain>[0]) =>
   (client.models.DelayReport.delayReportsByTrain as unknown as ByTrain)(key, { selectionSet: FIELDS, limit: 500 });
 
 /** Share a delay report with everyone tracking the same train, replacing this rider's last one. */
-export async function shareReport(trainNo: string, delayMin: number): Promise<void> {
+export async function shareReport(trainNo: string, delayMin: number, onboard = false): Promise<void> {
   const rider = await myKey(trainNo);
   const reportedAt = new Date().toISOString();
   const { data } = await byTrain({ trainNo });
   const last = (data ?? []).find((r) => r.rider === rider);
   if (last) {
-    const { errors } = await client.models.DelayReport.update({ id: last.id, delayMin, reportedAt });
+    const { errors } = await client.models.DelayReport.update({ id: last.id, delayMin, reportedAt, onboard });
     if (!errors?.length) return;
   }
-  await client.models.DelayReport.create({ trainNo, delayMin, reportedAt, rider });
+  await client.models.DelayReport.create({ trainNo, delayMin, reportedAt, rider, onboard });
 }
 
 async function fetchReports(trainNo: string): Promise<Report[]> {
   const since = new Date(Date.now() - CROWD_FRESH_H * 3_600_000).toISOString();
   const { data } = await byTrain({ trainNo, reportedAt: { gt: since } });
-  return (data ?? []).map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt }));
+  return (data ?? []).map((r) => ({ id: r.id, rider: r.rider, delayMin: r.delayMin, reportedAt: r.reportedAt, onboard: r.onboard }));
 }
 
 export interface Riders {

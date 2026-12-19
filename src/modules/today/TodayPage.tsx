@@ -94,11 +94,11 @@ export function useWinter() {
   };
   // The oldest of the copies shown, when any list is one.
   const savedAt = [alertsLive.savedAt, tripsLive.savedAt, groundsLive.savedAt, reliefSavedAt].filter((x): x is string => !!x).sort()[0] ?? null;
-  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry, savedAt, shared: riders.apply };
+  return { alerts: alertsLive.items, trips: tripsLive.items, grounds: groundsLive.items, relief, status, retry, savedAt, shared: riders.apply, crowd: riders.crowd };
 }
 
 export function TodayPage({ goTo }: PageProps) {
-  const { alerts, trips, grounds, relief, status, retry, savedAt, shared } = useWinter();
+  const { alerts, trips, grounds, relief, status, retry, savedAt, shared, crowd } = useWinter();
   const { lang, t } = useLang();
   const notYet = status === 'offline' ? t("Couldn't load", 'लोड नहीं हुआ') : t('Loading…', 'लोड हो रहा है…');
   const [focus, setFocus] = useState<Focus>('all');
@@ -190,6 +190,19 @@ export function TodayPage({ goTo }: PageProps) {
         : `Your train ${trip.first.trainNo} from ${trip.first.from} to ${trip.first.to}`;
       facts.push({ topic: 'trains', text: `${what}: ${v.title}. ${v.sub}` });
       if (trip.first.delayMin) facts.push({ topic: 'trains', text: `${trip.first.trainNo} is running ${trip.first.delayMin} min late` });
+      for (const leg of [toInput(trip).first, ...(trip.second ? [toInput(trip).second!] : [])]) {
+        const c = crowd(leg);
+        if (!c) continue;
+        const ago = Math.max(1, Math.round((start - Date.parse(c.reportedAt)) / 60_000));
+        const late = c.delayMin ? `${c.delayMin} min late` : 'on time';
+        facts.push({
+          topic: 'trains',
+          text:
+            c.riders === 1
+              ? `1 other rider on ${leg.trainNo} reported it ${late}, ${ago} min ago`
+              : `${c.agree} of ${c.riders} other riders on ${leg.trainNo} agree it is about ${late}, newest report ${ago} min ago${c.onboard ? `; ${c.onboard} placed on the line by their phone` : ''}`,
+        });
+      }
     }
     const foggiest = stations
       .map((p) => ({ name: p.name, vis: visAt(p.name, 0) }))

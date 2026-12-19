@@ -9,6 +9,8 @@ export interface RiderReport {
   delayMin: number;
   /** ISO time the rider reported it. */
   reportedAt: string;
+  /** Worked out from the rider's phone on the train, checked against the route. */
+  onboard?: boolean | null;
 }
 
 /** Reports older than this say little about where the train is now. */
@@ -19,6 +21,8 @@ const TOGETHER_MIN = 20;
 const RUN_BEFORE_H = 8;
 const RUN_AFTER_H = 1;
 const MAX_DELAY_MIN = 12 * 60;
+/** Riders within this of the figure count as agreeing with it. */
+const AGREE_MIN = 10;
 
 export interface CrowdDelay {
   delayMin: number;
@@ -26,11 +30,16 @@ export interface CrowdDelay {
   reportedAt: string;
   /** How many reports the figure is read from. */
   riders: number;
+  /** How many of them are within AGREE_MIN of it. */
+  agree: number;
+  /** How many of them came from a phone on the train. */
+  onboard: number;
 }
 
 /**
  * What riders say about this leg's train right now: the median of the newest
- * reports from this run, or null if there are none fresh enough.
+ * reports from this run, or null if there are none fresh enough. A report
+ * worked out from a phone on the train counts twice: its place was checked.
  */
 export function crowdDelay(leg: Pick<Leg, 'scheduledDep' | 'scheduledArr'>, reports: RiderReport[], nowMs = Date.now()): CrowdDelay | null {
   const H = 3_600_000;
@@ -45,10 +54,17 @@ export function crowdDelay(leg: Pick<Leg, 'scheduledDep' | 'scheduledArr'>, repo
     .filter((r, i, all) => !r.rider || all.findIndex((x) => x.rider === r.rider) === i);
   if (!usable.length) return null;
   const newest = usable[0].at;
-  const together = usable.filter((r) => newest - r.at <= TOGETHER_MIN * 60_000).map((r) => r.delayMin).sort((a, b) => a - b);
-  const mid = together.length >> 1;
-  const median = together.length % 2 ? together[mid] : Math.round((together[mid - 1] + together[mid]) / 2);
-  return { delayMin: median, reportedAt: usable[0].reportedAt, riders: together.length };
+  const together = usable.filter((r) => newest - r.at <= TOGETHER_MIN * 60_000);
+  const votes = together.flatMap((r) => (r.onboard ? [r.delayMin, r.delayMin] : [r.delayMin])).sort((a, b) => a - b);
+  const mid = votes.length >> 1;
+  const median = votes.length % 2 ? votes[mid] : Math.round((votes[mid - 1] + votes[mid]) / 2);
+  return {
+    delayMin: median,
+    reportedAt: usable[0].reportedAt,
+    riders: together.length,
+    agree: together.filter((r) => Math.abs(r.delayMin - median) <= AGREE_MIN).length,
+    onboard: together.filter((r) => r.onboard).length,
+  };
 }
 
 /**

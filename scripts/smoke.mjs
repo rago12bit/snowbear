@@ -109,7 +109,8 @@ const checks = [
   ['Trains: other riders\' newer report is shown and used', () => run(`
     const card = $$('main article').find((a) => /Back to campus/.test(a.innerText));
     expect(card, 'no Back to campus trip');
-    expect(/3 other riders on this train reported 40 min late/.test(card.innerText), 'riders note missing');
+    expect(/3 other riders on this train agree: about 40 min late/.test(card.innerText), 'riders note missing');
+    expect(/1 of them placed on the line by their phone/.test(card.innerText), 'phone-placed report not counted');
     expect(/Newer than yours, so the estimate uses it/.test(card.innerText), 'not used');
     expect(/3 other riders reported 40 min late/.test(card.innerText), 'workings do not use it');
     return 'ok';`)],
