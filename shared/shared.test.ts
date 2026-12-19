@@ -838,3 +838,26 @@ test('a claim not delivered within the hold goes back', () => {
   assert.deepEqual(lapsedClaims(bundles, now).map((b) => b.id), ['a']);
   assert.equal(heldUntil(ago(1)) - now, (CLAIM_HOLD_H - 1) * 3_600_000);
 });
+
+// ---------- Reading a pasted ticket ----------
+import { readTicket } from './ticket.ts';
+
+test('reads trains, stations and day from IRCTC messages, and nothing else', () => {
+  const codes = new Set(['NDLS', 'CNB', 'GKP', 'AGC', 'JP', 'LKO', 'GZB']);
+  const isStation = (c: string) => codes.has(c);
+  const sms = 'PNR:2345678901,TRN:12560,DOJ:19-12-26,SL,NDLS-CNB,DP:16:55,Boarding at NDLS only,\nRAVI KUMAR,B4 23,\nFare:595,SC Rs.17.7+PG CHGS.\n-IRCTC';
+  assert.deepEqual(readTicket(sms, isStation), [{ trainNo: '12560', from: 'NDLS', to: 'CNB', date: '2026-12-19' }]);
+  // Two messages for a change, pasted second first.
+  const second = 'PNR:4512345678,TRN:15004,DOJ:20-12-2026,3A,CNB-GKP,DP:01:20,Boarding at CNB only,ASHA,B2 41,Fare:1210';
+  assert.deepEqual(
+    readTicket(`${second}\n\n${sms}`, isStation).map((l) => `${l.trainNo} ${l.from}-${l.to} ${l.date}`),
+    ['12560 NDLS-CNB 2026-12-19', '15004 CNB-GKP 2026-12-20'],
+  );
+  // An e-ticket copied as text.
+  const eticket = 'PNR No: 8812345670\nTrain No./Name: 12002/NDLS BPL SHTBDI\nFrom: NEW DELHI (NDLS) To: AGRA CANTT (AGC)\nDate of Journey: 21-Dec-2026\nClass: CC';
+  assert.deepEqual(readTicket(eticket, isStation), [{ trainNo: '12002', from: 'NDLS', to: 'AGC', date: '2026-12-21' }]);
+  // Boarding somewhere other than where the ticket starts.
+  assert.equal(readTicket('PNR:1112223334,TRN:12560,DOJ:19-12-26,SL,NDLS-CNB,Boarding at GZB', isStation)[0].from, 'GZB');
+  // Class codes and fares aren't stations; text with no booking reads as nothing.
+  assert.deepEqual(readTicket('Hello, see you at 5', isStation), []);
+});
