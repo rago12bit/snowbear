@@ -673,11 +673,17 @@ body {
     transform: rotate(45deg);
   }
 }
+/* Snowbear keeps waving the whole time, a little quicker while it talks. */
+.guide-bear .bear-arm,
+.guide-bear.on .bear-arm {
+  animation: bear-wave 1.2s ease-in-out infinite;
+}
 .guide-bear.talking .bear-arm {
-  animation: bear-wave 0.9s ease-in-out infinite;
+  animation-duration: 0.8s;
 }
 @media (prefers-reduced-motion: reduce) {
-  .guide-bear.talking .bear-arm {
+  .guide-bear .bear-arm,
+  .guide-bear.on .bear-arm {
     animation: none;
   }
 }

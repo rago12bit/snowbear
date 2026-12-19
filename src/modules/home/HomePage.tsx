@@ -89,7 +89,7 @@ export function HomePage({ goTo }: PageProps) {
 
       <section className="polar-card relative z-10 mx-auto mt-5 w-full max-w-5xl px-4 lg:mt-7 lg:px-10" aria-labelledby="bear-says" style={{ animationDelay: '120ms' }}>
         <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:gap-4">
-          {/* Snowbear, who waves hello and keeps waving while it reads the day out. */}
+          {/* Snowbear, who keeps waving, bounces hello and waves faster while it reads the day out. */}
           <svg
             viewBox="0 0 120 130"
             className={cx('bear-poke bear-friend guide-bear ml-2 h-[76px] w-[70px] shrink-0 sm:ml-0 sm:mt-4 sm:h-32 sm:w-[118px]', (waving || playing === 'brief') && 'on', playing === 'brief' && 'talking')}
