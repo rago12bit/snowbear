@@ -25,6 +25,7 @@ import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
 import { useSpeech } from '../../lib/speech';
 import { AskSnowbear } from './Ask';
+import { BehindSnowbear } from './Behind';
 import type { Fact } from '../../../shared/assistant';
 
 type Trip = Model<'Trip'>;
@@ -605,6 +606,8 @@ export function TodayPage({ goTo }: PageProps) {
           </ul>
         )}
       </section>
+
+      <BehindSnowbear />
     </MapSheet>
   );
 }

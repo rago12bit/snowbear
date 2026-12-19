@@ -5,6 +5,7 @@ import { shelterSync } from '../functions/shelter-sync/resource';
 import { assistant } from '../functions/assistant/resource';
 import { roads } from '../functions/roads/resource';
 import { claimSweep } from '../functions/claim-sweep/resource';
+import { ops } from '../functions/ops/resource';
 
 const schema = a
   .schema({
@@ -211,6 +212,14 @@ const schema = a
       .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
       .handler(a.handler.function(roads)),
 
+    // What the background jobs did in the last day (OpsReport from shared/ops.ts),
+    // from CloudWatch and the tables. Counts only; open to the sample day.
+    ops: a
+      .query()
+      .returns(a.json())
+      .authorization((allow) => [allow.authenticated(), allow.publicApiKey()])
+      .handler(a.handler.function(ops)),
+
     // Claims go through a conditional write so two volunteers can't take the same bundle.
     claimBundle: a
       .mutation()
@@ -247,6 +256,7 @@ const schema = a
     allow.resource(airSync),
     allow.resource(shelterSync),
     allow.resource(claimSweep),
+    allow.resource(ops).to(['query']),
   ]);
 
 export type Schema = ClientSchema<typeof schema>;
