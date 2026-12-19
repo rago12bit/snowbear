@@ -58,15 +58,16 @@ export function AskSnowbear({
         </>
       )}
 
-      <div className={cx('chip-row flex gap-1.5 overflow-x-auto pb-1', compact ? 'mt-0' : 'mt-3')}>
-        {suggestions.map((s) => (
-          <Chip key={s} onClick={() => void ask(s)} disabled={busy} className="text-ink">
-            {s}
-          </Chip>
-        ))}
-      </div>
-
-      <form onSubmit={submit} className="mt-2 flex items-center gap-2 rounded-2xl border border-line bg-card p-1.5 pl-4 focus-within:border-fog">
+      {compact ? (
+        <>
+      <form
+        onSubmit={submit}
+        className={cx(
+          'flex items-center gap-2 border bg-card focus-within:border-fog',
+          compact ? 'ask-hero rounded-full border-white p-2 pl-5' : 'mt-2 rounded-2xl border-line p-1.5 pl-4',
+        )}
+      >
+        {compact && <Sparkles size={18} className="shrink-0 text-ice" aria-hidden />}
         <label htmlFor={compact ? 'ask-home-input' : 'ask-input'} className="sr-only">
           Your question
         </label>
@@ -76,20 +77,72 @@ export function AskSnowbear({
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={300}
           placeholder={placeholder}
-          className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-muted"
+          className={cx('min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted', compact ? 'py-2.5 text-base sm:text-[17px]' : 'py-2 text-[15px]')}
           disabled={busy}
           autoComplete="off"
         />
         <button
           type="submit"
           disabled={busy || !question.trim()}
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-paper disabled:opacity-40"
+          className={cx('grid size-10 shrink-0 place-items-center bg-ink text-paper disabled:opacity-40', compact ? 'rounded-full sm:size-11' : 'rounded-xl')}
           aria-label="Ask"
         >
           {busy ? <Loader2 size={17} className="animate-spin" /> : <ArrowUp size={18} />}
         </button>
       </form>
 
+      <div className={cx('chip-row flex gap-1.5 overflow-x-auto pb-1', compact ? 'mt-2.5' : 'mt-3')}>
+        {suggestions.map((s) => (
+          <Chip key={s} onClick={() => void ask(s)} disabled={busy} className="text-ink">
+            {s}
+          </Chip>
+        ))}
+      </div>
+
+        </>
+      ) : (
+        <>
+      <div className={cx('chip-row flex gap-1.5 overflow-x-auto pb-1', compact ? 'mt-2.5' : 'mt-3')}>
+        {suggestions.map((s) => (
+          <Chip key={s} onClick={() => void ask(s)} disabled={busy} className="text-ink">
+            {s}
+          </Chip>
+        ))}
+      </div>
+
+      <form
+        onSubmit={submit}
+        className={cx(
+          'flex items-center gap-2 border bg-card focus-within:border-fog',
+          compact ? 'ask-hero rounded-full border-white p-2 pl-5' : 'mt-2 rounded-2xl border-line p-1.5 pl-4',
+        )}
+      >
+        {compact && <Sparkles size={18} className="shrink-0 text-ice" aria-hidden />}
+        <label htmlFor={compact ? 'ask-home-input' : 'ask-input'} className="sr-only">
+          Your question
+        </label>
+        <input
+          id={compact ? 'ask-home-input' : 'ask-input'}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          maxLength={300}
+          placeholder={placeholder}
+          className={cx('min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted', compact ? 'py-2.5 text-base sm:text-[17px]' : 'py-2 text-[15px]')}
+          disabled={busy}
+          autoComplete="off"
+        />
+        <button
+          type="submit"
+          disabled={busy || !question.trim()}
+          className={cx('grid size-10 shrink-0 place-items-center bg-ink text-paper disabled:opacity-40', compact ? 'rounded-full sm:size-11' : 'rounded-xl')}
+          aria-label="Ask"
+        >
+          {busy ? <Loader2 size={17} className="animate-spin" /> : <ArrowUp size={18} />}
+        </button>
+      </form>
+
+        </>
+      )}
       {asked && (
         <div className="mt-3 rounded-2xl border border-line bg-card p-4" aria-live="polite">
           <p className="text-sm text-muted">{asked.question}</p>

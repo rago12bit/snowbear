@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Loader2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowRight, ChevronRight, Loader2, Map as MapIcon, Plus, Volume2, VolumeX } from 'lucide-react';
 import { assessConnection } from '../../../shared/fog';
 import { rankGrounds, type GroundAssessment } from '../../../shared/air';
 import { remainingNeed, type ItemKind } from '../../../shared/relief';
@@ -80,19 +80,27 @@ export function HomePage({ goTo }: PageProps) {
   const ready = loaded === 'ready' || (loaded === 'offline' && (trips.length > 0 || grounds.length > 0 || relief.needs.length > 0));
   const reading = playing === 'brief' || loading === 'brief';
 
+  // Features with nothing to show yet get a quiet way in under the day.
+  const starts = day.actions.filter((a) => a.tab !== 'today' && !day.lines.some((l) => l.tab === a.tab));
+  const mapLink = day.actions.find((a) => a.tab === 'today');
+
   return (
     <div className="relative flex min-h-full flex-1 flex-col">
-      <section className="polar-rise relative mx-auto w-full max-w-5xl px-5 pt-7 lg:px-10 lg:pt-12">
-        <p className="text-sm font-medium text-ice-deep">{stamp}</p>
-        <h1 className="board mt-1 text-4xl text-ink sm:text-[56px] lg:text-[64px]">{greeting}</h1>
-      </section>
+      <div className="relative z-10 mx-auto w-full max-w-4xl px-4 pt-7 lg:px-8 lg:pt-10">
+        <section className="polar-rise pr-24 sm:pr-40">
+          <p className="text-sm font-medium text-ice-deep">{stamp}</p>
+          <h1 className="board mt-1 text-[44px] text-ink sm:text-[60px] lg:text-[72px]">{greeting}</h1>
+        </section>
 
-      <section className="polar-card relative z-10 mx-auto mt-5 w-full max-w-5xl px-4 lg:mt-7 lg:px-10" aria-labelledby="bear-says" style={{ animationDelay: '120ms' }}>
-        <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:gap-4">
-          {/* Snowbear, who keeps waving, bounces hello and waves faster while it reads the day out. */}
+        <section className="polar-card relative mt-4 lg:mt-5" aria-labelledby="bear-says" style={{ animationDelay: '120ms' }}>
+          {/* Snowbear sits on the card's edge: keeps waving, bounces hello, and waves faster while it reads the day out. */}
           <svg
             viewBox="0 0 120 130"
-            className={cx('bear-poke bear-friend guide-bear ml-2 h-[76px] w-[70px] shrink-0 sm:ml-0 sm:mt-4 sm:h-32 sm:w-[118px]', (waving || playing === 'brief') && 'on', playing === 'brief' && 'talking')}
+            className={cx(
+              'bear-poke bear-friend guide-bear absolute bottom-[calc(100%-12px)] right-4 z-10 h-[80px] w-[74px] sm:right-8 sm:h-[124px] sm:w-[114px]',
+              (waving || playing === 'brief') && 'on',
+              playing === 'brief' && 'talking',
+            )}
             onPointerEnter={() => setWaving(true)}
             onPointerLeave={() => setWaving(false)}
             aria-hidden
@@ -100,82 +108,101 @@ export function HomePage({ goTo }: PageProps) {
             <SittingBear wave />
           </svg>
 
-          <div className="speech w-full min-w-0 flex-1 rounded-3xl border border-white bg-white/90 p-4 shadow-[0_16px_40px_-22px_rgb(27_79_163/0.6)] backdrop-blur-md sm:p-5">
-            <div className="flex items-center justify-between gap-3">
+          <div className="home-day overflow-hidden rounded-[28px] border border-white bg-white/85 backdrop-blur-md">
+            <header className="flex min-h-12 items-center justify-between gap-3 px-5 pt-4 sm:px-7 sm:pt-5">
               <h2 id="bear-says" className="text-sm font-semibold text-ice-deep">
-                {t('Snowbear', 'स्नोबेयर')}
+                {t('Your day, from Snowbear', 'आपका दिन, स्नोबेयर से')}
               </h2>
               {ready && (
                 <button
                   type="button"
                   onClick={() => void speak('brief', day.spoken)}
                   className={cx(
-                    'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
-                    reading ? 'border-ink bg-ink text-paper' : 'border-line text-ink hover:border-fog',
+                    'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors',
+                    reading ? 'border-ink bg-ink text-paper' : 'border-line bg-white text-ink hover:border-fog',
                   )}
                   aria-label={reading ? t('Stop reading', 'पढ़ना रोकें') : t('Read my day out loud', 'मेरा दिन सुनाएँ')}
                 >
-                  {loading === 'brief' ? <Loader2 size={13} className="animate-spin" /> : playing === 'brief' ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                  {loading === 'brief' ? <Loader2 size={14} className="animate-spin" /> : playing === 'brief' ? <VolumeX size={14} /> : <Volume2 size={14} />}
                   {playing === 'brief' ? t('Stop', 'रोकें') : t('Listen', 'सुनें')}
                 </button>
               )}
-            </div>
+            </header>
 
             {!ready ? (
-              <p className="mt-2 text-[17px] leading-relaxed text-muted" aria-live="polite">
+              <p className="px-5 pb-6 pt-2 text-[17px] leading-relaxed text-muted sm:px-7" aria-live="polite">
                 {loaded === 'offline' ? t("I can't reach my notes right now. Check your connection and I'll try again.", 'अभी जानकारी तक नहीं पहुँच पा रहा। कनेक्शन देखें, मैं फिर कोशिश करूँगा।') : t('Let me look at your day…', 'आपका दिन देख रहा हूँ…')}
               </p>
             ) : day.lines.length === 0 ? (
-              <p className="mt-2 text-[17px] leading-relaxed text-ink">{day.spoken}</p>
-            ) : (
-              <ul className="mt-2 space-y-1.5">
-                {day.lines.map((l) => (
-                  <li key={l.tab}>
-                    <button type="button" onClick={() => goTo(l.tab)} className="group flex w-full items-start gap-2.5 rounded-lg text-left text-[16px] leading-snug text-ink sm:text-[17px]">
-                      <span className="mt-[7px] h-2 w-2 shrink-0 rounded-full" style={{ background: dot(l.tone), boxShadow: l.tone === 'neutral' ? undefined : `0 0 8px ${dot(l.tone)}` }} />
-                      <span className="underline-offset-4 group-hover:underline">{l.text}</span>
+              <div className="px-5 pb-6 pt-2 sm:px-7">
+                <p className="max-w-[46ch] text-lg leading-relaxed text-ink sm:text-xl">{day.spoken}</p>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {day.actions.map((a, i) => (
+                    <button
+                      key={a.tab}
+                      type="button"
+                      onClick={() => goTo(a.tab)}
+                      className={cx('inline-flex min-h-11 items-center gap-1.5 rounded-full px-4.5 text-sm font-semibold', i === 0 ? 'btn-ice text-white' : 'border border-line bg-white text-ink hover:border-fog')}
+                    >
+                      {a.label}
+                      {i === 0 && <ArrowRight size={15} />}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {ready && (
-              <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                {day.actions.map((a, i) => (
-                  <button
-                    key={a.tab}
-                    type="button"
-                    onClick={() => goTo(a.tab)}
-                    className={cx(
-                      'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full px-3.5 text-center text-sm leading-tight font-semibold transition-[transform,background-color,border-color] duration-200 hover:-translate-y-0.5 sm:px-4',
-                      i === 0 ? 'btn-ice col-span-2 text-white' : 'border border-line bg-white text-ink hover:border-fog',
-                      // An odd one out at the end of the phone grid takes the whole row.
-                      i > 0 && i === day.actions.length - 1 && (day.actions.length - 1) % 2 === 1 && 'col-span-2',
-                    )}
-                    aria-label={a.count ? `${a.label}, ${a.count} alert${a.count > 1 ? 's' : ''}` : undefined}
-                  >
-                    {i > 0 && a.tone !== 'neutral' && !a.count && <span className="h-1.5 w-1.5 rounded-full" style={{ background: dot(a.tone) }} />}
-                    {a.label}
-                    {a.count ? (
-                      <span className="grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold text-white" style={{ background: dot(a.tone) }}>
-                        {a.count}
-                      </span>
-                    ) : null}
-                    {i === 0 && <ArrowRight size={15} />}
-                  </button>
-                ))}
+                  ))}
+                </div>
               </div>
-            )}
-
-            {ready && (
-              <div className="mt-4 border-t border-line pt-3">
-                <AskSnowbear compact facts={facts} suggestions={suggestions} placeholder={t('Ask me about your day', 'अपने दिन के बारे में पूछें')} />
-              </div>
+            ) : (
+              <>
+                <ul className="mt-1">
+                  {day.lines.map((l, i) => (
+                    <li key={l.tab} className="border-t border-line/70 first:border-t-0">
+                      <button type="button" onClick={() => goTo(l.tab)} className="home-row group flex w-full items-start gap-3.5 px-5 py-4 text-left sm:gap-4 sm:px-7 sm:py-[18px]">
+                        <span
+                          className={cx('shrink-0 rounded-full', i === 0 ? 'mt-[13px] size-3 sm:mt-[17px]' : 'mt-[10px] size-2.5 sm:mt-[12px]')}
+                          style={{ background: dot(l.tone), boxShadow: l.tone === 'neutral' ? undefined : `0 0 10px ${dot(l.tone)}` }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className={cx('board block text-ink', i === 0 ? 'text-[30px] sm:text-[36px]' : 'text-[22px] sm:text-[26px]')}>{l.title}</span>
+                          <span className="mt-1 block text-[15px] leading-snug text-muted sm:text-base">{l.sub}</span>
+                        </span>
+                        <span className="hidden shrink-0 items-center gap-0.5 self-center rounded-full px-3 py-1.5 text-sm font-semibold text-ice-deep transition-colors group-hover:bg-frost sm:inline-flex">
+                          {l.action}
+                          <ChevronRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                        <ChevronRight size={18} className="shrink-0 self-center text-muted sm:hidden" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex flex-wrap items-center gap-2 border-t border-line/70 bg-frost/40 px-5 py-3 sm:px-7">
+                  {mapLink && (
+                    <button type="button" onClick={() => goTo('today')} className="inline-flex min-h-9 items-center gap-2 rounded-full text-sm font-semibold text-ink hover:text-ice-deep">
+                      <MapIcon size={16} className="text-ice-deep" />
+                      {mapLink.label}
+                      {mapLink.count ? (
+                        <span className="grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold text-white" style={{ background: dot(mapLink.tone) }} aria-label={`${mapLink.count} alert${mapLink.count > 1 ? 's' : ''}`}>
+                          {mapLink.count}
+                        </span>
+                      ) : null}
+                      <ChevronRight size={15} className="text-muted" />
+                    </button>
+                  )}
+                  {starts.map((a) => (
+                    <button key={a.tab} type="button" onClick={() => goTo(a.tab)} className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-3 text-sm font-medium text-ink hover:border-fog sm:ml-auto">
+                      <Plus size={14} /> {a.label}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
-        </div>
-      </section>
+        </section>
+
+        {ready && (
+          <section className="polar-card mt-5" style={{ animationDelay: '220ms' }}>
+            <AskSnowbear compact facts={facts} suggestions={suggestions} placeholder={t('Ask Snowbear about your day', 'स्नोबेयर से अपने दिन के बारे में पूछें')} />
+          </section>
+        )}
+      </div>
 
       {/* The ground: grows to fill whatever height is left, bears along the bottom. */}
       <div className="relative -mt-4 min-h-[190px] flex-1 sm:min-h-[250px] lg:min-h-[300px]">

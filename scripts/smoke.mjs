@@ -88,7 +88,7 @@ const checks = [
     await sleep(3500);
     return run(`
       expect(/Likely to miss 15004/.test(text()) && /night shelters? still needs?/.test(text()), 'briefing missing');
-      await press(/^See my train/);
+      await press(/Likely to miss 15004.*See my train/);
       expect(document.querySelector('main h1')?.innerText === 'Fog Watch', 'See my train did not open Trains');
       return 'ok';`);
   }],

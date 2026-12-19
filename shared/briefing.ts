@@ -17,7 +17,13 @@ export interface BriefInput {
 export interface BriefLine {
   tab: Exclude<BriefTab, 'today'>;
   tone: BriefTone;
+  /** The whole line, as read aloud. */
   text: string;
+  /** The line split for the screen: a short headline and its detail. */
+  title: string;
+  sub: string;
+  /** Where tapping it goes, in words. */
+  action: string;
 }
 
 export interface BriefAction {
@@ -46,23 +52,53 @@ export const INTRO =
   "I'm Snowbear. I watch your trains for fog delays, find the cleanest hours to play outside, and get warm clothes to night shelters that ask. Where shall we start?";
 
 export function brief(i: BriefInput, greeting = ''): Brief {
-  const lines: BriefLine[] = [];
-  if (i.train) lines.push({ tab: 'fog', tone: i.train.level, text: `${sentence(i.train.title)} ${sentence(upper(i.train.sub))}` });
-  if (i.air) lines.push({ tab: 'air', tone: i.air.tone, text: `${i.air.ground}: ${sentence(lower(i.air.title))} ${sentence(upper(i.air.sub))}` });
-  if (i.blankets.short > 0) {
-    const waiting = i.blankets.waiting > 0 ? `, and ${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : '';
-    lines.push({ tab: 'relief', tone: 'tight', text: `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes${waiting}.` });
-  } else if (i.blankets.asked > 0) {
-    lines.push({ tab: 'relief', tone: 'safe', text: 'Every night shelter that asked for warm clothes is covered.' });
-  }
-  // Most pressing first; a stable sort keeps trains, air, blankets otherwise.
-  lines.sort((a, b) => RANK[a.tone] - RANK[b.tone]);
-
   const label: Record<Exclude<BriefTab, 'today'>, string> = {
     fog: i.train ? 'See my train' : 'Add a journey',
     air: i.air ? 'Plan play time' : 'Add a ground',
     relief: i.blankets.short > 0 ? 'Carry blankets' : 'Help a shelter',
   };
+  const lines: BriefLine[] = [];
+  if (i.train)
+    lines.push({
+      tab: 'fog',
+      tone: i.train.level,
+      text: `${sentence(i.train.title)} ${sentence(upper(i.train.sub))}`,
+      title: i.train.title,
+      sub: upper(i.train.sub),
+      action: label.fog,
+    });
+  if (i.air)
+    lines.push({
+      tab: 'air',
+      tone: i.air.tone,
+      text: `${i.air.ground}: ${sentence(lower(i.air.title))} ${sentence(upper(i.air.sub))}`,
+      title: `${upper(i.air.title)} at ${i.air.ground}`,
+      sub: upper(i.air.sub),
+      action: label.air,
+    });
+  if (i.blankets.short > 0) {
+    const waiting = i.blankets.waiting > 0 ? `, and ${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : '';
+    lines.push({
+      tab: 'relief',
+      tone: 'tight',
+      text: `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes${waiting}.`,
+      title: `${plural(i.blankets.short, 'night shelter')} still ${i.blankets.short === 1 ? 'needs' : 'need'} warm clothes`,
+      sub: i.blankets.waiting > 0 ? `${plural(i.blankets.waiting, 'item')} ${i.blankets.waiting === 1 ? 'is' : 'are'} waiting for pickup` : 'Nothing is waiting at collection points yet',
+      action: label.relief,
+    });
+  } else if (i.blankets.asked > 0) {
+    lines.push({
+      tab: 'relief',
+      tone: 'safe',
+      text: 'Every night shelter that asked for warm clothes is covered.',
+      title: 'Every shelter that asked is covered',
+      sub: 'Warm clothes are on the way to each one',
+      action: label.relief,
+    });
+  }
+  // Most pressing first; a stable sort keeps trains, air, blankets otherwise.
+  lines.sort((a, b) => RANK[a.tone] - RANK[b.tone]);
+
   const shown = lines.map((l) => l.tab);
   const actions: BriefAction[] = [
     ...lines.map((l) => ({ tab: l.tab, label: label[l.tab], tone: l.tone })),

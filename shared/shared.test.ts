@@ -922,6 +922,15 @@ test("the bear's briefing puts the most pressing thing first", () => {
   assert.equal(b.lines[0].text, 'Likely to miss 15004. Plan B: 12553 at 7:49 PM, 62% likely.');
   assert.equal(b.lines[1].text, 'Lodhi Garden lawn: wait till 3 PM. AQI about 107 then.');
   assert.equal(b.lines[2].text, '3 night shelters still need warm clothes, and 43 items are waiting for pickup.');
+  // On screen each line is a headline, its detail, and where it goes.
+  assert.deepEqual(
+    b.lines.map((l) => [l.title, l.sub, l.action]),
+    [
+      ['Likely to miss 15004', 'Plan B: 12553 at 7:49 PM, 62% likely', 'See my train'],
+      ['Wait till 3 PM at Lodhi Garden lawn', 'AQI about 107 then', 'Plan play time'],
+      ['3 night shelters still need warm clothes', '43 items are waiting for pickup', 'Carry blankets'],
+    ],
+  );
   assert.deepEqual(b.actions.map((a) => a.label), ['See my train', 'Plan play time', 'Carry blankets', "Today's map"]);
   assert.equal(b.actions[3].count, 5);
   assert.ok(b.spoken.startsWith('Good afternoon. Likely to miss 15004.'));

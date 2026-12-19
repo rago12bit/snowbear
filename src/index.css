@@ -648,31 +648,7 @@ body {
   }
 }
 
-/* ---------- Home: Snowbear's speech bubble ---------- */
-.speech {
-  position: relative;
-}
-/* The bubble's tail, pointing back at the bear: up on a phone, left beside it. */
-.speech::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 2.6rem;
-  width: 18px;
-  height: 18px;
-  background: inherit;
-  border-left: 1px solid #fff;
-  border-bottom: 1px solid #fff;
-  transform: rotate(135deg);
-  border-bottom-left-radius: 4px;
-}
-@media (min-width: 40rem) {
-  .speech::before {
-    top: 2.6rem;
-    left: -9px;
-    transform: rotate(45deg);
-  }
-}
+/* ---------- Home: Snowbear on the day card ---------- */
 /* Snowbear keeps waving the whole time, a little quicker while it talks. */
 .guide-bear .bear-arm,
 .guide-bear.on .bear-arm {
@@ -896,4 +872,21 @@ html[data-nav='back']::view-transition-new(page) {
    An overlay, not a mask, so the map's credit stays readable above it. */
 .today-fade {
   background: linear-gradient(to bottom, rgb(202 229 249 / 0), #cae5f9);
+}
+
+/* Home's ask bar: a roomy pill that lifts off the page. */
+.ask-hero {
+  box-shadow: 0 14px 34px -20px rgb(27 79 163 / 0.55), 0 1px 0 rgb(255 255 255 / 0.9) inset;
+}
+
+/* Home's day card: frosted glass, lifted off the snow. */
+.home-day {
+  box-shadow: 0 24px 60px -32px rgb(27 79 163 / 0.7), 0 1px 0 rgb(255 255 255 / 0.9) inset;
+}
+.home-row:hover {
+  background: rgb(255 255 255 / 0.55);
+}
+.home-row:focus-visible {
+  outline: 2px solid var(--color-ice);
+  outline-offset: -2px;
 }
