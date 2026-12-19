@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assessConnection, decideAlert, predictArrival, shouldAlert, transferDoubt, type ConnectionAssessment } from './fog.ts';
-import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds } from './air.ts';
-import { bedOdds, checkPickup, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
+import { assessGround, categorise, chanceUnder, cleanestHours, hourlyFromMeasurements, nowcast, nowcastAt, rankGrounds, stuckHours } from './air.ts';
+import { CLAIM_HOLD_H, bedOdds, checkPickup, heldUntil, lapsedClaims, coldLevel, coldWeight, hungarianMax, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, urgencyPerItem } from './relief.ts';
 import { STATION_WEIGHT, stationContext, bestWindows, biasFactor, blendStation, buildAirForecast, correctedSeries, correction, fogLevel, refreshGround, updateBias, valueAt, valueAtSmooth } from './forecast.ts';
 import { pointAlong, smoothPath, whereAt } from './route.ts';
 import { crowdDelay, withCrowd } from './crowd.ts';
@@ -808,4 +808,33 @@ test('rejects a worded answer with a number its facts do not hold', () => {
   assert.match(checkAnswer('Fine.', [9], dayFacts) ?? '', /does not exist/);
   assert.deepEqual(readReply('```json\n{"facts":[3],"answer":"Wait till 3 pm."}\n```'), { facts: [3], answer: 'Wait till 3 pm.' });
   assert.equal(readReply('not json'), null);
+});
+
+test('a monitor repeating one value for hours is left out', () => {
+  const hour = (h: number, pm25: number) => ({ at: new Date(Date.UTC(2026, 11, 19, 12 - h)).toISOString(), pm25 });
+  assert.equal(stuckHours([hour(0, 154), hour(1, 154), hour(2, 154), hour(3, 120)]), 3);
+  assert.equal(stuckHours([hour(0, 154), hour(1, 150)]), 1);
+  // A gap in the hours ends the run.
+  assert.equal(stuckHours([hour(0, 154), hour(1, 154), hour(4, 154)]), 2);
+  const now = new Date(Date.UTC(2026, 11, 19, 12, 30));
+  const at = now.toISOString();
+  const fine = { stationId: 'a', stationName: 'ITO', pm25: 200, distanceKm: 2, measuredAt: at };
+  const stuck = { stationId: 'b', stationName: 'Aurobindo Marg', pm25: 154, distanceKm: 1, measuredAt: at, stuckH: 9 };
+  const a = assessGround([fine, stuck], now);
+  assert.equal(a.stationsUsed, 1);
+  assert.deepEqual(a.leftOut, [{ name: 'Aurobindo Marg', pm25: 154, hours: 9 }]);
+  assert.equal(assessGround([fine, { ...stuck, stuckH: 5 }], now).stationsUsed, 2);
+});
+
+test('a claim not delivered within the hold goes back', () => {
+  const now = Date.UTC(2026, 11, 19, 20, 0);
+  const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const bundles = [
+    { id: 'a', status: 'CLAIMED', claimedAt: ago(CLAIM_HOLD_H + 0.1) },
+    { id: 'b', status: 'CLAIMED', claimedAt: ago(1) },
+    { id: 'c', status: 'DELIVERED', claimedAt: ago(9) },
+    { id: 'd', status: 'AVAILABLE', claimedAt: null },
+  ];
+  assert.deepEqual(lapsedClaims(bundles, now).map((b) => b.id), ['a']);
+  assert.equal(heldUntil(ago(1)) - now, (CLAIM_HOLD_H - 1) * 3_600_000);
 });

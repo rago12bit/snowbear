@@ -1,4 +1,4 @@
-import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, type HourlyPoint, type Reading } from '../../../shared/air';
+import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, stuckHours, type HourlyPoint, type Reading } from '../../../shared/air';
 import { refreshGround, stationContext, type BiasState, type StationForecast } from '../../../shared/forecast';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { decideAirAlert, type AirAlertMemory } from '../../../shared/airAlert';
@@ -133,6 +133,7 @@ async function stationData(g: { lat: number; lon: number }): Promise<{ readings:
       lat,
       lon,
       nowcast: nowcastAt(await recentFor(sensor.id), latest.datetime.utc),
+      stuckH: stuckHours(await recentFor(sensor.id)),
     });
   }
   // The model at each station, so the stations can say how far off it is.

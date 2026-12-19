@@ -323,6 +323,17 @@ function AirWorkings({ a, f }: { a: GroundAssessment; f: AirForecast | null }) {
             </span>
           </li>
         ))}
+        {a.leftOut?.map((l) => (
+          <li key={`out-${l.name}`} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-muted">
+              {t(
+                `Left out: ${l.name}, the same ${l.pm25} for ${l.hours} hours in a row, likely a stuck sensor`,
+                `छोड़ा गया: ${l.name}, लगातार ${l.hours} घंटे एक ही ${l.pm25}, सेंसर अटका लगता है`,
+              )}
+            </span>
+            <span className="shrink-0 text-xs text-muted line-through tabular-nums">{l.pm25}</span>
+          </li>
+        ))}
         {correction && stations.length > 0 && (
           <li className="flex items-baseline justify-between gap-3">
             <span className="text-muted">{t('So the model is corrected here by', 'इसलिए यहाँ मॉडल में सुधार')}</span>
