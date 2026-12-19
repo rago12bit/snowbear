@@ -21,7 +21,8 @@ import { trainAt, tripRoute } from '../fog/tripRoute';
 import { HOURS, TimeSlider, slotLabel, type TrackMark } from '../../lib/TimeSlider';
 import { useVisibility } from '../../lib/visibility';
 import type { PageProps } from '../../lib/nav';
-import { Chip, SIGNAL, Signal, type Tone } from '../../lib/ui';
+import { Chip, SIGNAL, Signal, cx, type Tone } from '../../lib/ui';
+import { isNight } from '../../../shared/sun';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
 import { BehindSnowbear } from './Behind';
 import { DepartureBoard } from './Board';
@@ -116,6 +117,8 @@ export function TodayPage({ goTo }: PageProps) {
   useEffect(() => {
     if (hour < minHour) setHour(0);
   }, [minHour]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The map goes dark between Delhi's sunset and sunrise as you move through the day.
+  const night = isNight(atMs(hq), 28.61, 77.21);
   const timeRef = useRef(atMs(hour));
   timeRef.current = atMs(hour);
 
@@ -471,6 +474,7 @@ export function TodayPage({ goTo }: PageProps) {
           fit
           wheel={false}
           tiles="quiet"
+          dark={night}
           pins={pins}
           lines={lines}
           movers={movers}
@@ -496,7 +500,7 @@ export function TodayPage({ goTo }: PageProps) {
           center={[27.5, 79]}
         />
         </div>
-        <div className="today-fade pointer-events-none absolute inset-x-0 bottom-0 z-[750] h-20" aria-hidden />
+        <div className={cx('today-fade pointer-events-none absolute inset-x-0 bottom-0 z-[750] h-20', night && 'is-night')} aria-hidden />
         <div className="pointer-events-none absolute inset-x-0 top-0 z-[900] flex flex-col gap-2 p-3 lg:flex-row lg:items-start lg:justify-between lg:p-5">
           <div className="min-w-0 space-y-2 lg:flex-1">
             <Headline tone={headline.tone}>{headline.text}</Headline>

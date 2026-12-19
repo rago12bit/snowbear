@@ -990,3 +990,10 @@ html[data-nav='back']::view-transition-new(page) {
   transform: translateY(-1px);
   box-shadow: 0 16px 34px -20px rgb(27 79 163 / 0.6);
 }
+/* After dark the map is navy, so the fade starts from navy too. */
+.today-fade {
+  transition: background 0.9s ease;
+}
+.today-fade.is-night {
+  background: linear-gradient(to bottom, rgb(28 36 52 / 0), #cae5f9);
+}

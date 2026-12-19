@@ -4,6 +4,7 @@ import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, T
 import { divIcon, latLngBounds, type DivIcon, type Map as LeafletMap } from 'leaflet';
 import { WindLayer, type WindLayerProps } from './WindLayer';
 import { FogLayer, type FogLayerProps } from './FogLayer';
+import { AwsBaseMap, MAP_KEY } from './AwsBaseMap';
 
 export interface Pin {
   id: string;
@@ -456,6 +457,9 @@ const StaticLayers = memo(function StaticLayers({ pins, lines }: { pins: Pin[]; 
   );
 });
 
+const NIGHT_INK: Record<string, string> = { '#0f2140': '#d4e2f4', '#5b6b7d': '#a9b8ca' };
+const nightInk = (c: string) => NIGHT_INK[c.toLowerCase()] ?? c;
+
 /** English labels everywhere (OpenStreetMap's own tiles label places in local scripts). */
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors; tiles &copy; Esri, HERE, Garmin, USGS';
 /** A quiet light-grey map, for when the map is a backdrop to the data on it. */
@@ -484,7 +488,10 @@ export function MapView({
   legend,
   tiles = 'street',
   wheel,
+  dark = false,
 }: {
+  /** Night colours, where the map's own map supports them. */
+  dark?: boolean;
   /** Street detail, or a quiet grey backdrop. */
   tiles?: 'street' | 'quiet';
   /** Zoom with the scroll wheel; off where the map sits inside a scrolling page. */
@@ -513,12 +520,19 @@ export function MapView({
   center?: [number, number];
   zoom?: number;
 }) {
+  const [awsFailed, setAwsFailed] = useState(false);
+  // On the night map, ink-coloured lines and dots turn light; colours that mean something stay.
+  const night = dark && !!MAP_KEY && !awsFailed;
+  const shownPins = useMemo(() => (night ? pins.map((p) => ({ ...p, color: nightInk(p.color) })) : pins), [pins, night]);
+  const shownLines = useMemo(() => (night ? lines.map((l) => ({ ...l, color: nightInk(l.color) })) : lines), [lines, night]);
   const start: [number, number] = pins[0] ? [pins[0].lat, pins[0].lon] : center;
   const all: [number, number][] = [...pins.map((p) => [p.lat, p.lon] as [number, number]), ...lines.flatMap((l) => l.points)];
 
   return (
-    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={wheel ?? !!fill} zoomControl={!fill} zoomSnap={tiles === 'quiet' ? 0.25 : 1}>
-      {tiles === 'quiet' ? (
+    <MapContainer center={start} zoom={zoom} style={fill ? { height: '100%', width: '100%' } : { height, borderRadius: 14 }} scrollWheelZoom={wheel ?? !!fill} zoomControl={!fill} zoomSnap={tiles === 'quiet' || (MAP_KEY && !awsFailed) ? 0.25 : 1}>
+      {MAP_KEY && !awsFailed ? (
+        <AwsBaseMap style={tiles === 'quiet' ? 'Monochrome' : 'Standard'} dark={dark} onFail={() => setAwsFailed(true)} />
+      ) : tiles === 'quiet' ? (
         <>
           <TileLayer attribution={QUIET.attribution} url={QUIET.base} maxZoom={16} />
           <TileLayer url={QUIET.labels} maxZoom={16} />
@@ -534,10 +548,10 @@ export function MapView({
       {wind && <WindLayer {...wind} />}
       {/* Bubbles sit under lines and dots, so a shelter asking for help is never hidden. */}
       <Pane name="bubbles" style={{ zIndex: 390 }}>
-        <GroupedPins pins={pins} />
+        <GroupedPins pins={shownPins} />
       </Pane>
-      <StaticLayers pins={pins} lines={lines} />
-      <Movers movers={movers} pins={pins} />
+      <StaticLayers pins={shownPins} lines={shownLines} />
+      <Movers movers={movers} pins={shownPins} />
       {legend && <Corner>{legend}</Corner>}
       {picked && <PickPin at={picked} onMove={(p) => onPick?.(p)} />}
     </MapContainer>
