@@ -19,7 +19,7 @@ import { Headline, MapSheet, useIsDesktop } from '../../lib/layout';
 import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
 import type { PageProps } from '../../lib/nav';
-import { Board, Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, clock, cx, toLocalInput } from '../../lib/ui';
+import { Button, Chip, Empty, ErrorNote, Field, Input, SIGNAL, clock, cx, toLocalInput } from '../../lib/ui';
 import { FOG_HI, agoT, useT, type T } from '../../lib/i18n';
 
 type Trip = Model<'Trip'>;
@@ -284,6 +284,112 @@ export function tripVerdict(trip: Trip, live: ConnectionAssessment, t: T = (en) 
 const MIN = 60_000;
 const PRESETS = [0, 15, 30, 60];
 
+const DAY = 86_400_000;
+/** "+1" when a time falls on a later day than the journey's start, as timetables print it. */
+function dayPlus(ms: number, startMs: number) {
+  const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(startMs).setHours(0, 0, 0, 0)) / DAY);
+  return d > 0 ? `+${d}` : '';
+}
+const clockMs = (ms: number) => clock(new Date(ms).toISOString());
+
+/** The verdict as a station-board card: what happens, and for a connection, the chance of making it. */
+function TripHero({ trip, live, label, title, sub }: { trip: Trip; live: ConnectionAssessment; label: string; title: string; sub: string }) {
+  const t = useT();
+  const chance = live.makeChance;
+  return (
+    <div className="departures rounded-3xl px-5 py-5 sm:px-6">
+      <p className="departures-dim text-sm">{label}</p>
+      <p className="mt-1 flex items-center gap-3">
+        <span className={cx('departures-lamp !size-3', `tone-${live.level}`)} aria-hidden />
+        <span className="board text-[32px] sm:text-[38px]">{title}</span>
+      </p>
+      <p className="departures-lede mt-1.5 text-base">{sub}</p>
+      {trip.second && chance !== undefined && (
+        <div className="mt-4">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="departures-dim">{t(`Chance of making ${trip.second.trainNo}`, `${trip.second.trainNo} पकड़ने की संभावना`)}</span>
+            <span className={cx('board text-base', `tone-${live.level}`)}>{cap(pct(chance))}</span>
+          </div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10" role="img" aria-label={t(`${pct(chance)} chance`, `${pct(chance)} संभावना`)}>
+            <div className={cx('h-full rounded-full', `tone-${live.level}`)} style={{ width: `${Math.max(3, Math.round(chance * 100))}%`, background: 'currentColor' }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The journey as a line of stops: when each train leaves and gets in, and where the change breaks. */
+function JourneySpine({ trip, live }: { trip: Trip; live: ConnectionAssessment }) {
+  const t = useT();
+  const start = Date.parse(trip.first.scheduledDep);
+  const inAt = Date.parse(expectedArr(trip, live));
+  const late = Math.round(live.arrival.p50);
+  const second = trip.second;
+  type Stop = { key: string; place?: string; what: string; at: number | null; tone: RiskLevel | 'neutral'; struck?: boolean; minor?: boolean };
+  const stops: Stop[] = [
+    { key: 'from', place: trip.first.from, what: t(`${trip.first.trainNo} leaves`, `${trip.first.trainNo} रवाना`), at: start, tone: 'neutral' },
+    {
+      key: 'change',
+      place: trip.first.to,
+      what: late >= 5 ? t(`${trip.first.trainNo} likely in, ${late} min late`, `${trip.first.trainNo} संभवतः ${late} मिनट लेट`) : t(`${trip.first.trainNo} due in`, `${trip.first.trainNo} पहुँचेगी`),
+      at: inAt,
+      tone: second ? live.level : late >= 30 ? 'tight' : 'safe',
+    },
+  ];
+  if (second) {
+    const dep = Date.parse(second.scheduledDep) + (second.delayMin ?? 0) * MIN;
+    const arr = Date.parse(second.scheduledArr) + (second.delayMin ?? 0) * MIN;
+    const spare = Math.max(0, Math.round(live.bufferMin));
+    stops.push({
+      key: 'connect',
+      what:
+        live.level === 'missed'
+          ? t(`${second.trainNo} leaves before you get in`, `${second.trainNo} आपके पहुँचने से पहले निकल जाएगी`)
+          : live.level === 'tight'
+            ? t(`${second.trainNo} leaves: tight change`, `${second.trainNo} रवाना: कम समय`)
+            : t(`${second.trainNo} leaves, about ${spare} min to spare`, `${second.trainNo} रवाना, लगभग ${spare} मिनट बचेंगे`),
+      at: dep,
+      tone: live.level,
+      struck: live.level === 'missed',
+      minor: true,
+    });
+    const b = live.level === 'missed' ? live.nextOption : undefined;
+    if (b) {
+      const bDep = Date.parse(b.scheduledDep) + (b.delayMin ?? 0) * MIN;
+      stops.push({ key: 'planb', what: t(`Plan B: ${b.trainNo}, ${pct(b.makeChance)} likely`, `दूसरा विकल्प: ${b.trainNo}, ${pct(b.makeChance)} संभावना`), at: bDep, tone: b.makeChance >= 0.8 ? 'safe' : 'tight', minor: true });
+      stops.push({ key: 'to', place: second.to, what: t(`On ${b.trainNo}`, `${b.trainNo} से`), at: bDep + (arr - dep), tone: 'neutral' });
+    } else {
+      stops.push({ key: 'to', place: second.to, what: live.level === 'missed' ? t('No later train found yet', 'अभी कोई बाद की ट्रेन नहीं मिली') : t(`On ${second.trainNo}`, `${second.trainNo} से`), at: live.level === 'missed' ? null : arr, tone: 'neutral' });
+    }
+  }
+  const color = (tone: Stop['tone']) => (tone === 'neutral' ? '#8a9bb0' : SIGNAL[tone]);
+  return (
+    <ol className="fog-spine mt-3 rounded-2xl border border-line bg-card/90 px-4 py-2 backdrop-blur" aria-label={t('Your journey, stop by stop', 'आपकी यात्रा, स्टेशन दर स्टेशन')}>
+      {stops.map((s) => (
+        <li key={s.key} className={cx('grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-x-3', s.minor ? 'py-1.5' : 'py-2.5')}>
+          <span className="flex h-6 items-center justify-center">
+            <span
+              className={cx('relative z-10 rounded-full ring-4 ring-card', s.minor ? 'size-2' : 'size-3')}
+              style={{ background: color(s.tone), boxShadow: s.tone !== 'neutral' && !s.minor ? `0 0 8px ${color(s.tone)}` : undefined }}
+            />
+          </span>
+          <span className="min-w-0">
+            {s.place && <span className="board block text-lg text-ink">{s.place}</span>}
+            <span className={cx('block text-sm', s.minor ? 'leading-6' : '', s.struck && 'line-through decoration-1')} style={{ color: s.tone === 'neutral' ? undefined : color(s.tone) }}>
+              <span className={s.tone === 'neutral' ? 'text-muted' : ''}>{s.what}</span>
+            </span>
+          </span>
+          <span className={cx('board text-right tabular-nums', s.minor ? 'text-base leading-6' : 'text-lg leading-6', s.struck && 'line-through decoration-1')} style={{ color: s.tone === 'neutral' ? undefined : color(s.tone) }}>
+            {s.at === null ? '—' : clockMs(s.at)}
+            {s.at !== null && dayPlus(s.at, start) && <sup className="ml-0.5 text-[10px] font-semibold">{dayPlus(s.at, start)}</sup>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessment; riders: Riders }) {
   const t = useT();
   const [preview, setPreview] = useState<number | null>(null);
@@ -359,13 +465,14 @@ function TripBoard({ trip, live, riders }: { trip: Trip; live: ConnectionAssessm
 
   return (
     <article className="py-5 first:pt-0">
-      <p className="mb-2 text-sm text-muted">
-        {trip.label || t(`${trip.first.from} to ${finalStop(trip)}`, `${trip.first.from} से ${finalStop(trip)}`)}
-        {second ? '' : t(', direct train', ', सीधी ट्रेन')}
-      </p>
-      <Board tone={shown.level} sub={v.sub}>
-        {v.title}
-      </Board>
+      <TripHero
+        trip={trip}
+        live={shown}
+        label={(trip.label || t(`${trip.first.from} to ${finalStop(trip)}`, `${trip.first.from} से ${finalStop(trip)}`)) + (second ? '' : t(', direct train', ', सीधी ट्रेन'))}
+        title={v.title}
+        sub={v.sub}
+      />
+      <JourneySpine trip={trip} live={shown} />
 
       {/* The thing a rider does most, so it sits right under the verdict. */}
       <div className="mt-4">

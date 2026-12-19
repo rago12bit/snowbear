@@ -890,3 +890,18 @@ html[data-nav='back']::view-transition-new(page) {
   outline: 2px solid var(--color-ice);
   outline-offset: -2px;
 }
+
+/* Fog Watch: the journey as a line of stops, joined by a rail. */
+.fog-spine {
+  position: relative;
+}
+.fog-spine::before {
+  content: '';
+  position: absolute;
+  left: calc(1rem + 0.625rem - 1px);
+  top: 1.875rem;
+  bottom: 2.6rem;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-line);
+}
