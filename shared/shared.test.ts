@@ -861,3 +861,46 @@ test('reads trains, stations and day from IRCTC messages, and nothing else', () 
   // Class codes and fares aren't stations; text with no booking reads as nothing.
   assert.deepEqual(readTicket('Hello, see you at 5', isStation), []);
 });
+
+test('reads the booking message layouts IRCTC has used', () => {
+  const codes = new Set(['NDLS', 'BMKI', 'CNB', 'HWH', 'ADI', 'BCT']);
+  const isStation = (c: string) => codes.has(c);
+  // Layouts as published in railway help pages and blogs, names changed.
+  const cases: [string, string][] = [
+    ['PNR:6413511019, TRAIN:12558, DOJ:22-06-12, 3A, NDLS TO BMKI, R SHARMA, B6 56, FARE:1535, SC:20+PG', '12558 NDLS-BMKI 2012-06-22'],
+    ['PNR: 5612345567, TRAIN: 12418, DOJ: 28/03/2013 Dep: 22:00, NDLS-CNB, SL, S5 12', '12418 NDLS-CNB 2013-03-28'],
+    ['PNR:4512345678,TRN:12301,DOJ:19-12-26,3A,HWH-NDLS,Dep:16:50,\nA KUMAR,B2 45,\nFare:2845.00,C Fee:35.4+PG\n-IRCTC', '12301 HWH-NDLS 2026-12-19'],
+    ['PNR:2345678901,TRN:12560,DOJ:19-12-26,SL,NDLS-CNB,DP:16:55,\nP1-WL 23,\nFare:595,SC Rs.17.7+PG CHGS.', '12560 NDLS-CNB 2026-12-19'],
+  ];
+  for (const [text, want] of cases) {
+    const [l] = readTicket(text, isStation);
+    assert.equal(l && `${l.trainNo} ${l.from}-${l.to} ${l.date}`, want, text);
+  }
+});
+
+// ---------- Clean-air backtest scoring ----------
+import { backtestDay, summarise } from './backtest.ts';
+
+test('a backtest morning scores the windows each method picked', () => {
+  const H = 3_600_000;
+  const now = new Date(Date.UTC(2026, 11, 10, 0, 30)); // 6 AM IST
+  // Two days of hours: dirty mornings, clean 1-3 PM IST (07:30-09:30 UTC) on both days.
+  const actual = Array.from({ length: 48 }, (_, i) => {
+    const at = Date.UTC(2026, 11, 9, 0) + i * H;
+    const ist = new Date(at + 5.5 * H).getUTCHours();
+    return { at: new Date(at).toISOString(), value: ist >= 13 && ist < 15 ? 50 : 200 };
+  });
+  const cleanStart = actual.find((h) => Date.parse(h.at) > now.getTime() && new Date(Date.parse(h.at) + 5.5 * H).getUTCHours() === 13)!.at;
+  const r = backtestDay(actual, now, cleanStart)!;
+  assert.equal(r.forecast, 50);
+  assert.equal(r.best, 50);
+  assert.equal(r.yesterday, 50); // yesterday's clean hours were the same
+  assert.equal(r.afternoon, 125); // 2:30-4:30 PM catches one clean hour
+  assert.ok(r.average > 150);
+  const s = summarise([r]);
+  assert.equal(s.methods.forecast.beatAverage, 100);
+  assert.equal(s.methods.forecast.nearBest, 100);
+  assert.equal(s.methods.afternoon.nearBest, 0);
+  // Too few measured hours: no verdict.
+  assert.equal(backtestDay(actual.filter((_, i) => i < 30), now, cleanStart), null);
+});

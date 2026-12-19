@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { aqiFromPm25, categorise, rankGrounds, type Category, type GroundAssessment } from '../../../shared/air';
 import { correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
+import type { BacktestSummary } from '../../../shared/backtest';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Mover, type Pin } from '../../lib/MapView';
@@ -243,7 +244,9 @@ export function AirPage(_: PageProps) {
         )}
       </div>
 
-      <p className="mt-8 text-xs text-muted">
+      <PastDays />
+
+      <p className="mt-4 text-xs text-muted">
         {localMode && (
           <>
             {t(
@@ -262,6 +265,42 @@ export function AirPage(_: PageProps) {
         )}
       </p>
     </MapSheet>
+  );
+}
+
+/** The backtest's result (scripts/backtest-air.ts writes public/backtest-air.json). */
+function PastDays() {
+  const t = useT();
+  const [bt, setBt] = useState<{ days: number; monitors: string[]; summary: BacktestSummary } | null>(null);
+  useEffect(() => {
+    fetch('/backtest-air.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setBt)
+      .catch(() => setBt(null));
+  }, []);
+  if (!bt || !bt.summary.mornings) return null;
+  const { summary: s } = bt;
+  const f = s.methods.forecast;
+  const pm = s.methods.afternoon;
+  const miss = s.afternoonMissed;
+  return (
+    <section className="mt-8 rounded-2xl border border-line bg-card p-4" aria-labelledby="past-days">
+      <h2 id="past-days" className="font-semibold">
+        {t(`Checked against the last ${bt.days} days`, `पिछले ${bt.days} दिनों पर जाँचा`)}
+      </h2>
+      <p className="mt-1 text-sm">
+        {t(
+          `On ${s.mornings} mornings at ${bt.monitors.length} Delhi monitors, the 2-hour window picked from each monitor's own forecast measured ${f.pm25} µg/m³ on average, against ${s.average} for a typical daytime window and ${s.best} for the cleanest one. It beat the day's average ${f.beatAverage}% of the time.`,
+          `${bt.monitors.length} दिल्ली मॉनिटरों पर ${s.mornings} सुबहों में, मॉनिटर के अपने पूर्वानुमान से चुनी 2 घंटे की खिड़की में औसत ${f.pm25} µg/m³ मापा गया, जबकि आम दिन की खिड़की में ${s.average} और सबसे साफ़ में ${s.best}। ${f.beatAverage}% बार यह दिन के औसत से बेहतर रही।`,
+        )}
+      </p>
+      <p className="mt-1.5 text-sm text-muted">
+        {t(
+          `Going out at 2:30 to 4:30 PM every day did about as well on average (${pm.pm25}). The forecast earns its keep on the days that afternoon isn't clean: on ${miss.mornings} such mornings its pick measured ${miss.forecast}, against ${miss.afternoon}.`,
+          `हर दिन दोपहर 2:30 से 4:30 बजे जाना औसतन लगभग उतना ही अच्छा रहा (${pm.pm25})। पूर्वानुमान उन दिनों काम आता है जब दोपहर साफ़ नहीं होती: ऐसी ${miss.mornings} सुबहों में इसकी चुनी खिड़की ${miss.forecast} रही, दोपहर ${miss.afternoon}।`,
+        )}
+      </p>
+    </section>
   );
 }
 
