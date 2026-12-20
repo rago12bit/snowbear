@@ -11,12 +11,16 @@ Warm clothes where they're needed, clean air to play in, and trains you won't mi
 
 <p align="center"><img src="docs/readme/demo.gif" width="840" alt="Snowbear in use: the Home card, the shelter map, the Clear Air answer and a train connection flipping to Plan B"></p>
 
+<p align="center"><a href="https://youtu.be/QlEx6SWb_IM"><img src="docs/readme/video.jpg" width="560" alt="Watch the 3-minute demo of Snowbear"></a></p>
+
 ## What it does
 
 - **Blanket Run.** Every night shelter on one map, with tonight's low. Give warm clothes in three taps, deliver a load on a planned route, or find the nearest free bed (helpline 14461 one tap away).
 - **Clear Air.** Pick who's playing (kids, adults or asthma) and get one straight answer per ground: *"Wait till 3:30 PM."*
 - **Fog Watch.** Paste your ticket messages and see if a foggy first train will cost you the second: *"You'll make it, 99%"*, with Plan B ready if it won't.
 - **Home.** One card sums up your day, and **Listen** reads it aloud.
+- **Install it.** Add it to your home screen like an app. The shelter list and the trains you've opened still load with no signal.
+- **Private.** Ticket numbers, names and fares are never stored, and your trips are visible only to you.
 
 <table>
   <tr>
@@ -28,6 +32,13 @@ Warm clothes where they're needed, clean air to play in, and trains you won't mi
     <td width="50%"><img src="docs/readme/fog-watch.jpg" alt="Fog Watch: you'll make it"><p align="center"><b>Fog Watch:</b> will you make your connection</p></td>
   </tr>
 </table>
+
+## Try it in 60 seconds
+
+1. Open the [live app](https://main.d1pq658ujr46al.amplifyapp.com) and sign up with any email.
+2. **Blanket Run:** tap a shelter on the map to see its beds, the chance of a free bed tonight and who runs it.
+3. **Clear Air:** tap any street to read its air, or add a ground and pick *Kids* for a straight answer.
+4. **Fog Watch:** add a journey (paste a ticket message or pick two trains), then set the first train late and watch the answer flip to Plan B.
 
 ## In numbers
 
@@ -44,6 +55,7 @@ Warm clothes where they're needed, clean air to play in, and trains you won't mi
 - **One load, one driver.** Every claim is a single conditional write in DynamoDB, so exactly one volunteer can win it.
 - **Air you can trust.** Every 30 minutes each ground's forecast is checked against the nearest live monitors, stuck sensors are dropped, and Chronos-Bolt forecasts from each monitor's own last three days.
 - **Trains without a live feed.** Riders on the same train keep each other posted, and every step of the delay maths is shown.
+- **Tested.** 98 automated tests (`npm test`), a click-through of every main flow (`npm run smoke`), and alarms on every background job.
 
 ## Built on AWS
 
