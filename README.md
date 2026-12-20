@@ -42,13 +42,57 @@ Warm clothes where they're needed, clean air to play in, and trains you won't mi
 
 ## In numbers
 
-<p align="center"><img src="docs/readme/in-numbers.svg" width="100%" alt="324 night shelters on one map; 1 driver per load; 92% of air picks beat the average; trains rechecked every 5 minutes; 438 background checks a day"></p>
+| Figure | Value |
+|---|---|
+| Night shelters on one map | **324** |
+| Drivers per load | **1**, every time (one locked write) |
+| Clear Air picks that beat the day's average | **92%** of 151 mornings |
+| PM2.5 at the picked hour vs the day's average | **26% lower** |
+| Train journeys rechecked | every **5 min** |
+| Background checks a day | **438** |
+| Automated tests | **98**, all passing |
 
-<p align="center"><img src="docs/readme/air-backtest.svg" width="100%" alt="Clear Air backtest over 151 mornings at 8 Delhi monitors: 92% of picks beat the day's average; PM2.5 106 for the day's average, 85 for yesterday's cleanest hours, 78 for Snowbear's pick, 68 for the best hour in hindsight"></p>
+```mermaid
+---
+config:
+  xyChart:
+    width: 760
+    height: 300
+    chartOrientation: horizontal
+    showDataLabel: true
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#2da44e"
+---
+xychart-beta
+  title "Clear Air over 151 mornings: PM2.5 in the hour picked (lower is cleaner)"
+  x-axis ["Day's average", "Yesterday's cleanest hours", "Snowbear's pick", "Best in hindsight"]
+  y-axis "PM2.5 (µg/m³)" 0 --> 120
+  bar [106, 85, 78, 68]
+```
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 760
+    height: 320
+    chartOrientation: horizontal
+    showDataLabel: false
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#2da44e"
+---
+xychart-beta
+  title "Background checks a day (438 in all)"
+  x-axis ["Fog check", "Claim sweep", "Air check", "Shelter sync", "Air report"]
+  y-axis "Runs a day" 0 --> 300
+  bar [288, 96, 48, 4, 2]
+```
 
 ## How it works
 
-<p align="center"><img src="docs/readme/architecture.svg" width="100%" alt="Architecture: the React app on AWS Amplify Hosting talks to Amazon Cognito, AWS AppSync with Amazon DynamoDB, Amazon Location Service, and Lambda functions using Amazon Polly, Amazon Bedrock and Amazon Location routes"></p>
+<p align="center"><img src="docs/readme/architecture.svg" width="100%" alt="Architecture: the React app on AWS Amplify Hosting talks to Amazon Cognito, AWS AppSync with Amazon DynamoDB, Amazon Location Service, and Lambda functions using Amazon Polly and Amazon Location routes"></p>
 
 <p align="center"><img src="docs/readme/background-jobs.svg" width="100%" alt="Background jobs: Amazon EventBridge Scheduler runs fog check, air report, air check, claim sweep and shelter sync; they use web push, Chronos-Bolt and Amazon Location, write to Amazon DynamoDB, and are watched by Amazon CloudWatch alarms that email through Amazon SNS"></p>
 
