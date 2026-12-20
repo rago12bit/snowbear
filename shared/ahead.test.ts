@@ -99,3 +99,25 @@ test('air report: morning is about today, evening about tomorrow', () => {
 
   assert.equal(playReport([{ name: 'Lodhi', forecast: null }], IST('2026-12-20T07:00:00')), null);
 });
+
+test('live monitors: nearest that still report, not the first OpenAQ lists', async () => {
+  const { liveMonitors } = await import('./air.ts');
+  const now = Date.parse('2026-12-20T05:00:00Z');
+  const loc = (id: number, lat: number, last: string | null, isMonitor = true) => ({ id, isMonitor, coordinates: { latitude: lat, longitude: 77.2 }, datetimeLast: last ? { utc: last } : null });
+  const g = { lat: 28.6, lon: 77.2 };
+  const picked = liveMonitors(
+    [
+      loc(13, 28.61, '2018-02-22T04:00:00Z'), // nearest, quiet since 2018
+      loc(15, 28.62, null),
+      loc(17, 28.7, '2026-12-20T03:30:00Z'),
+      loc(50, 28.63, '2026-12-20T04:30:00Z'),
+      loc(99, 28.605, '2026-12-20T04:45:00Z', false), // a low-cost sensor
+    ],
+    g,
+    now,
+  );
+  assert.deepEqual(
+    picked.map((l) => l.id),
+    [50, 17],
+  );
+});

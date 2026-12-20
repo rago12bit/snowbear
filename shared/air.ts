@@ -380,3 +380,26 @@ export function aqiFromPm25(pm25: number): number {
   const [lo, hi, aLo, aHi] = step;
   return Math.min(500, Math.round(aLo + ((Math.min(v, hi) - lo) / (hi - lo)) * (aHi - aLo)));
 }
+
+/** An air-monitor location as OpenAQ lists it: only the fields used to choose one. */
+export interface MonitorLocation {
+  id: number;
+  isMonitor?: boolean;
+  coordinates: { latitude: number; longitude: number };
+  datetimeLast?: { utc: string } | null;
+}
+
+/**
+ * The nearest monitors to a ground that have reported within `maxAgeH`.
+ * OpenAQ lists locations by id, oldest first, so many near the top stopped
+ * reporting years ago: ask for all of them and choose here. Reference
+ * monitors only, not low-cost sensors.
+ */
+export function liveMonitors<T extends MonitorLocation>(locs: T[], g: { lat: number; lon: number }, now = Date.now(), take = 8, maxAgeH = 6): T[] {
+  return locs
+    .filter((l) => l.isMonitor !== false && l.datetimeLast?.utc && now - Date.parse(l.datetimeLast.utc) <= maxAgeH * 3_600_000)
+    .map((l) => ({ l, km: haversineKm(g, { lat: l.coordinates.latitude, lon: l.coordinates.longitude }) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, take)
+    .map((x) => x.l);
+}

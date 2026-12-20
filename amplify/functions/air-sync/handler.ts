@@ -1,4 +1,4 @@
-import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, stuckHours, type HourlyPoint, type Reading } from '../../../shared/air';
+import { cleanestHours, haversineKm, hourlyFromMeasurements, liveMonitors, nowcastAt, stuckHours, type HourlyPoint, type MonitorLocation, type Reading } from '../../../shared/air';
 import { refreshGround, stationContext, type BiasState, type StationForecast } from '../../../shared/forecast';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { decideAirAlert, type AirAlertMemory } from '../../../shared/airAlert';
@@ -24,10 +24,8 @@ async function openaq<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-interface Location {
-  id: number;
+interface Location extends MonitorLocation {
   name: string;
-  coordinates: { latitude: number; longitude: number };
   sensors: { id: number; parameter: { id: number } }[];
 }
 interface Latest {
@@ -112,9 +110,11 @@ const monitorForecast = (sensorId: number, name: string, history: HourlyPoint[])
 /** Nearby station readings and recent history, or nothing when stations aren't configured. */
 async function stationData(g: { lat: number; lon: number }): Promise<{ readings: Reading[]; history: HourlyPoint[]; ahead: StationForecast | null }> {
   if (!hasStations()) return { readings: [], history: [], ahead: null };
-  const { results: locations } = await openaq<{ results: Location[] }>(
-    `/locations?coordinates=${g.lat},${g.lon}&radius=25000&parameters_id=${PM25}&limit=8`,
+  // Every PM2.5 location within 25 km (Delhi has about a hundred), then the nearest that still report.
+  const { results: all } = await openaq<{ results: Location[] }>(
+    `/locations?coordinates=${g.lat},${g.lon}&radius=25000&parameters_id=${PM25}&limit=1000`,
   );
+  const locations = liveMonitors(all, g);
   const readings: Reading[] = [];
   const sensors: { id: number; name: string }[] = [];
   for (const loc of locations) {
