@@ -21,7 +21,7 @@ import { MapView, type Line, type Mover, type Pin } from '../../lib/MapView';
 import { trainAt, tripRoute } from './tripRoute';
 import { CalendarButton, HelpOnTrain, LastWeek, LaterTrains, OvernightHelp, PickupTime, RefundNote, SignalNote, journeyEnd } from './TripExtras';
 import type { PageProps } from '../../lib/nav';
-import { Button, Empty, ErrorNote, SIGNAL, clock, cx } from '../../lib/ui';
+import { Button, Empty, ErrorNote, More, SIGNAL, clock, cx } from '../../lib/ui';
 import { FOG_HI, agoT, useT, type T } from '../../lib/i18n';
 
 type Trip = Model<'Trip'>;
@@ -534,7 +534,6 @@ function TripBoard({
         sub={v.sub}
       />
       <JourneySpine trip={trip} live={shown} />
-      <LaterTrains trip={trip} live={shown} />
       <OvernightHelp trip={trip} live={shown} station={places[trip.first.to] ?? undefined} onShelters={onShelters} />
 
       {/* The thing a rider does most, so it sits right under the verdict. */}
@@ -567,7 +566,6 @@ function TripBoard({
         {second && othersSecond && (
           <RidersNote trainNo={second.trainNo} others={othersSecond} inUse={toInput(trip, riders.apply).second?.delayUpdatedAt !== (second.delayUpdatedAt ?? undefined)} connection />
         )}
-        <LastWeek trainNo={trip.first.trainNo} />
         <p className="mt-1.5 text-xs text-muted">
           {t(
             'Indian Railways has no public live feed, so riders keep each other posted: your report reaches everyone tracking this train.',
@@ -608,11 +606,17 @@ function TripBoard({
       )}
 
 
-      <PickupTime trip={trip} live={shown} station={places[journeyEnd(trip, shown).place] ?? undefined} />
-      <HelpOnTrain />
+      <More label={t('More for this trip', 'इस यात्रा के लिए और')}>
+        <LaterTrains trip={trip} live={shown} />
+        <LastWeek trainNo={trip.first.trainNo} />
+        <PickupTime trip={trip} live={shown} station={places[journeyEnd(trip, shown).place] ?? undefined} />
+        <HelpOnTrain />
+        <div className="mt-3">
+          <CalendarButton trip={trip} live={shown} />
+        </div>
+      </More>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <CalendarButton trip={trip} live={shown} />
         <a
           className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-card px-4 text-base font-semibold hover:border-fog"
           href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}

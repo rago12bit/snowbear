@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../../lib/ui';
-import { Igloo, SittingBear, SleepingBear, WalkingBear } from './Bears';
+import { ArcticFox, Igloo, SittingBear, SleepingBear, Snowman, WalkingBear } from './Bears';
 
 /** A bear that reacts when a pointer comes over it or it's tapped, for `ms`. */
 function usePoke(ms: number) {
@@ -20,12 +20,14 @@ function usePoke(ms: number) {
  * a family of polar bears. Anchored to the bottom and centred, so the bears
  * stay in view on a phone.
  */
-export function PolarScene({ className }: { className?: string }) {
+export function PolarScene({ className, friends = false }: { className?: string; friends?: boolean }) {
   const [floe, pokeFloe] = usePoke(1600);
   const [mother, pokeMother] = usePoke(1500);
   const [cub, pokeCub] = usePoke(1000);
   const [friend, pokeFriend] = usePoke(1900);
   const [sleeper, pokeSleeper] = usePoke(2600);
+  const [fox, pokeFox] = usePoke(1000);
+  const [snowman, pokeSnowman] = usePoke(1200);
   return (
     <svg className={className} viewBox="0 0 1440 360" preserveAspectRatio="xMidYMax slice" aria-hidden>
       <defs>
@@ -84,6 +86,23 @@ export function PolarScene({ className }: { className?: string }) {
       <g transform="translate(1220 210)">
         <Igloo />
       </g>
+      {/* On the front page: a snowman and an arctic fox join them on the left. */}
+      {friends && (
+        <>
+          <ellipse cx="358" cy="330" rx="40" ry="6" fill="#cfe1f1" />
+          <g transform="translate(313 202)">
+            <g className={cx('bear-poke bear-hop', snowman && 'on')} {...pokeSnowman}>
+              <Snowman />
+            </g>
+          </g>
+          <ellipse cx="992" cy="340" rx="36" ry="5" fill="#cfe1f1" />
+          <g transform="translate(950 274) scale(0.76)">
+            <g className={cx('bear-poke bear-hop', fox && 'on')} {...pokeFox}>
+              <ArcticFox />
+            </g>
+          </g>
+        </>
+      )}
       {/* asleep until you come near: it lifts its head and looks, then dozes off again */}
       <g className={cx('bear-poke bear-sleep', sleeper && 'awake')} {...pokeSleeper}>
         <g transform="translate(1020 222)">

@@ -2,12 +2,14 @@
 // to stop, the week so far, and where to report smoke near a ground.
 
 import { useEffect, useState } from 'react';
-import { ChevronDown, ExternalLink, Flag, Share2 } from 'lucide-react';
+import { ExternalLink, Flag, Share2 } from 'lucide-react';
 import { aqiFromPm25, categorise, type Category } from '../../../shared/air';
 import { GROUPS, PLAY_TEXT, bestHourFor, grapStage, needsMask, playLevel, weekTally, type Group, type PlayLog } from '../../../shared/play';
 import { bestDay, dayLevel, dayName, outlookDays, pm25Days, type OutlookDay } from '../../../shared/outlook';
 import { shareCard } from '../../lib/shareCard';
-import { Chip, cx } from '../../lib/ui';
+import { localMode } from '../../lib/amplify';
+import { sampleAir } from '../../lib/sampleDay';
+import { Chip, More, cx } from '../../lib/ui';
 import { BAND_HI, useLang, useT } from '../../lib/i18n';
 import { BAND_COLOR, istClock } from './bands';
 
@@ -123,36 +125,33 @@ export function PlayAdvice({ group, hours, at, ground, cityAqi }: { group: Group
           )}
         </p>
       )}
-      {stage > 0 && (
-        <p className="mt-1.5 text-sm">
-          {t(
-            `Likely GRAP Stage ${['', 'I', 'II', 'III', 'IV'][stage]} from your grounds' AQI now (only CAQM's order makes it official).${stage >= 3 ? ' At Stage III and IV schools can move classes online and outdoor sport is usually called off: check your school’s notice.' : ''}`,
-            `आपके ग्राउंड के अभी के AQI से GRAP चरण ${['', 'I', 'II', 'III', 'IV'][stage]} संभव (आधिकारिक फ़ैसला CAQM का)।${stage >= 3 ? ' चरण III और IV में स्कूल ऑनलाइन हो सकते हैं और बाहर के खेल अक्सर बंद होते हैं: स्कूल की सूचना देखें।' : ''}`,
-          )}
-        </p>
-      )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={share} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-sm font-medium hover:border-ink">
-          <Share2 size={14} aria-hidden /> {t(`Share today's flag: ${FLAG_NAME[cat].toLowerCase()}`, `आज का झंडा भेजें: ${BAND_HI[cat]}`)}
-        </button>
-        {shared && (
-          <span className="text-sm text-muted" role="status">
-            {shared}
-          </span>
+      <More label={t('More for today', 'आज के लिए और')} className="mt-3 bg-white/70">
+        {stage > 0 && (
+          <p className="mt-3 text-sm">
+            {t(
+              `Likely GRAP Stage ${['', 'I', 'II', 'III', 'IV'][stage]} from your grounds' AQI now (only CAQM's order makes it official).${stage >= 3 ? ' At Stage III and IV schools can move classes online and outdoor sport is usually called off: check your school’s notice.' : ''}`,
+              `आपके ग्राउंड के अभी के AQI से GRAP चरण ${['', 'I', 'II', 'III', 'IV'][stage]} संभव (आधिकारिक फ़ैसला CAQM का)।${stage >= 3 ? ' चरण III और IV में स्कूल ऑनलाइन हो सकते हैं और बाहर के खेल अक्सर बंद होते हैं: स्कूल की सूचना देखें।' : ''}`,
+            )}
+          </p>
         )}
-      </div>
-      <details className="group mt-2.5">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium">
-          {t('When to stop play', 'खेल कब रोकें')}
-          <ChevronDown size={14} className="text-muted transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-        <p className="mt-1 text-sm text-muted">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={share} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-sm font-medium hover:border-ink">
+            <Share2 size={14} aria-hidden /> {t(`Share today's flag: ${FLAG_NAME[cat].toLowerCase()}`, `आज का झंडा भेजें: ${BAND_HI[cat]}`)}
+          </button>
+          {shared && (
+            <span className="text-sm text-muted" role="status">
+              {shared}
+            </span>
+          )}
+        </div>
+        <p className="mt-3 text-sm font-semibold">{t('When to stop play', 'खेल कब रोकें')}</p>
+        <p className="mt-0.5 text-sm text-muted">
           {t(
             'Stop and rest indoors if anyone is coughing a lot, wheezing, short of breath, has a tight chest or feels dizzy. Anyone with asthma keeps their inhaler at the ground. Symptoms that don’t settle with rest need a doctor.',
             'अगर कोई बहुत खाँस रहा हो, साँस में घरघराहट, साँस फूलना, सीने में जकड़न या चक्कर हो, तो खेल रोककर अंदर आराम करें। अस्थमा वाले इनहेलर साथ रखें। आराम से ठीक न हो तो डॉक्टर को दिखाएँ।',
           )}
         </p>
-      </details>
+      </More>
     </div>
   );
 }
@@ -254,6 +253,21 @@ export function ReportBurning() {
 }
 
 /**
+ * The sample day's next five days, from its own made-up smog so today agrees
+ * with the rest of the page: a cleaner spell after tomorrow, then it builds again.
+ */
+function sampleDays(lat: number, lon: number): { at: string; value: number }[] {
+  const ahead = [1, 0.9, 0.62, 0.8, 1.2];
+  const start = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const istDay0 = Math.floor((start + 5.5 * 3_600_000) / 86_400_000);
+  return Array.from({ length: 5 * 24 }, (_, i) => {
+    const ms = start + i * 3_600_000;
+    const day = Math.floor((ms + 5.5 * 3_600_000) / 86_400_000) - istDay0;
+    return { at: new Date(ms).toISOString(), value: sampleAir(lat, lon, ms) * (ahead[day] ?? 1) };
+  });
+}
+
+/**
  * The next few days at a ground from the CAMS model's 5-day forecast: each
  * day's cleanest daylight hour and what it allows for who's playing.
  */
@@ -263,7 +277,7 @@ export function Outlook({ group, ground, lat, lon }: { group: Group; ground: str
   useEffect(() => {
     let live = true;
     setDays(null);
-    pm25Days(lat, lon)
+    (localMode ? Promise.resolve(sampleDays(lat, lon)) : pm25Days(lat, lon))
       .then((h) => live && setDays(outlookDays(h)))
       .catch(() => live && setDays('failed'));
     return () => {

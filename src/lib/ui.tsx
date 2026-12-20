@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -164,3 +165,16 @@ export const ago = (iso?: string | null) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
+
+/** Extras folded away under the main answer: closed until asked for. */
+export function More({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <details className={cx('group/more mt-4 rounded-2xl border border-line bg-card/70', className)}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold">
+        {label}
+        <ChevronDown size={16} className="shrink-0 text-muted transition-transform group-open/more:rotate-180" aria-hidden />
+      </summary>
+      <div className="border-t border-line px-4 pb-4">{children}</div>
+    </details>
+  );
+}

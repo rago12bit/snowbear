@@ -108,3 +108,46 @@ export function Igloo() {
     </g>
   );
 }
+
+/** A snowman with a blue scarf and twig arms. About 90 x 130 units, base at y 128. */
+export function Snowman() {
+  return (
+    <g strokeLinejoin="round" strokeLinecap="round">
+      <path d="M16 64 L 0 48 M6 54 l -6 2 M74 64 L 90 46 M84 52 l 6 3" stroke="#7a5a3c" strokeWidth="2.6" fill="none" />
+      <ellipse cx="45" cy="104" rx="30" ry="25" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <path d="M45 79 C 66 82 76 96 74 110 C 70 122 60 128 45 129 C 58 120 64 100 45 79 Z" fill={SHADE} />
+      <ellipse cx="45" cy="64" rx="22" ry="19" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <circle cx="45" cy="58" r="1.8" fill={INK} />
+      <circle cx="45" cy="68" r="1.8" fill={INK} />
+      <circle cx="45" cy="98" r="2" fill={INK} />
+      <circle cx="45" cy="30" r="16" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <circle cx="39" cy="27" r="2" fill={INK} />
+      <circle cx="51" cy="27" r="2" fill={INK} />
+      <path d="M45 32 L 60 35 L 45 36 Z" fill="#f08a3c" />
+      <path d="M39 40 q6 3 12 0" stroke={INK} strokeWidth="1.3" fill="none" />
+      <path d="M27 44 C 36 50 54 50 63 44 L 64 50 C 54 56 36 56 26 50 Z" fill="#2a6fd3" />
+      <path d="M54 50 L 58 70 L 50 70 L 49 52 Z" fill="#2a6fd3" />
+      <path d="M32 16 C 34 6 56 6 58 16 Z" fill="#1c3f6e" />
+      <rect x="28" y="14" width="34" height="4" rx="2" fill="#1c3f6e" />
+    </g>
+  );
+}
+
+/** An arctic fox sitting, facing right, tail curled round its feet. About 110 x 90 units, base at y 88. */
+export function ArcticFox() {
+  return (
+    <g strokeLinejoin="round">
+      <path d="M30 86 C 2 88 -2 62 14 52 C 24 46 34 54 30 62 C 26 70 34 78 52 80 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <path d="M14 52 C 4 60 6 78 22 84 C 12 76 12 62 18 56 Z" fill={SHADE} />
+      <path d="M34 86 C 26 64 36 40 58 38 C 76 38 84 58 80 86 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <path d="M60 50 C 70 58 72 74 68 86 L 80 86 C 84 66 78 52 60 50 Z" fill={SHADE} />
+      <ellipse cx="64" cy="86" rx="9" ry="3.5" fill={FUR} stroke={EDGE} strokeWidth="1.4" />
+      <path d="M56 26 L 58 8 L 68 22 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      <path d="M70 24 L 78 8 L 82 26 Z" fill={FUR} stroke={EDGE} strokeWidth="1.6" />
+      <path d="M59 22 L 60 13 L 65 21 Z M73 23 L 77 14 L 79 24 Z" fill={SHADE} />
+      <path d="M52 34 C 52 22 64 18 76 22 C 86 26 98 32 106 36 C 108 38 106 41 102 42 C 92 44 80 46 70 48 C 60 48 52 42 52 34 Z" fill={FUR} stroke={EDGE} strokeWidth="1.8" />
+      <circle cx="80" cy="31" r="2" fill={INK} />
+      <ellipse cx="106" cy="37.5" rx="2.8" ry="2.2" fill={INK} />
+    </g>
+  );
+}

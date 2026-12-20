@@ -14,7 +14,7 @@ import { MapView, type Mover, type Pin } from '../../lib/MapView';
 import { airSeriesAt, useAirSpan } from '../../lib/airflow';
 import { AirChart } from './AirChart';
 import type { PageProps } from '../../lib/nav';
-import { Button, Empty, ErrorNote, Field, Input, SIGNAL, cx, type Tone } from '../../lib/ui';
+import { Button, Empty, ErrorNote, Field, Input, More, SIGNAL, cx, type Tone } from '../../lib/ui';
 import { BAND_HI, agoT, useLang, useT, type T } from '../../lib/i18n';
 import { BAND_COLOR, airVerdict, istClock, windowLabel } from './bands';
 
@@ -247,8 +247,6 @@ export function AirPage(_: PageProps) {
           onAt={setAtOf(best.ground.id)}
         />
       )}
-      <WeekTally log={log} />
-      {best && <Outlook group={group} ground={best.ground.name} lat={best.ground.lat} lon={best.ground.lon} />}
 
       <div className="mt-6 space-y-3">
         {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} savedAt={savedAt} />}
@@ -291,9 +289,12 @@ export function AirPage(_: PageProps) {
         )}
       </div>
 
-      <ReportBurning />
-
-      <PastDays />
+      <More label={t('More on the air', 'हवा के बारे में और')} className="mt-6">
+        {best && <Outlook group={group} ground={best.ground.name} lat={best.ground.lat} lon={best.ground.lon} />}
+        <WeekTally log={log} />
+        <ReportBurning />
+        <PastDays />
+      </More>
 
       <p className="mt-4 text-xs text-muted">
         {localMode && (
