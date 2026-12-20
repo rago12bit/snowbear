@@ -1,0 +1,24 @@
+version: 1
+# Builds the site only. The backend is deployed on its own with `ampx`; the
+# build gets its settings (amplify_outputs.json, gzipped and base64'd) and the
+# map key from the app's environment variables.
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm install 22
+        - nvm use 22
+        - npm ci
+    build:
+      commands:
+        - nvm use 22
+        - test -n "$AMPLIFY_OUTPUTS_GZ" || (echo "AMPLIFY_OUTPUTS_GZ is not set" && exit 1)
+        - echo "$AMPLIFY_OUTPUTS_GZ" | base64 -d | gunzip > amplify_outputs.json
+        - npm run build
+  artifacts:
+    baseDirectory: dist
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
