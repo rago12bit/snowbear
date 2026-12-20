@@ -1,7 +1,7 @@
 import { CLAIM_HOLD_H, lapsedClaims } from '../../../shared/relief';
 import { dataClient, listAll, type DataClient } from '../data-client';
 
-const KIND: Record<string, string> = { blanket: 'blankets', jacket: 'jackets', sweater: 'sweaters', socks: 'pairs of socks', cap: 'caps', other: 'items' };
+const KIND: Record<string, string> = { blanket: 'blankets', jacket: 'jackets', sweater: 'sweaters', socks: 'pairs of socks', cap: 'caps', mattress: 'mattresses', durrie: 'durries', other: 'items' };
 
 /** The owner string a volunteer's own records carry ("sub::username"), found from any record they own. */
 async function ownerOf(client: DataClient, sub: string): Promise<string | null> {

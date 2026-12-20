@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudCog, HandHeart, Moon, TrainFront, Wind, type LucideIcon } from 'lucide-react';
+import { CloudCog, HandHeart, Moon, Sunrise, TrainFront, Wind, type LucideIcon } from 'lucide-react';
 import { remote } from '../../lib/amplify';
 import { agoT, useLang } from '../../lib/i18n';
 import { Signal, type Tone } from '../../lib/ui';
@@ -72,6 +72,12 @@ export function BehindSnowbear() {
           title: t('Pickup holds', 'पिकअप होल्ड'),
           did: `${count(w.claimsHeld, 'pickup')} held now, ${count(w.alerts.relief, 'Blanket Run alert')}`,
         },
+        {
+          id: 'air-report',
+          Icon: Sunrise,
+          title: t('Air report', 'हवा की रिपोर्ट'),
+          did: `Today's best hour to play at 7 AM, tomorrow's at 6 PM, on EventBridge Scheduler`,
+        },
       ]
     : [];
 
@@ -101,7 +107,7 @@ export function BehindSnowbear() {
                     <p className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-semibold">{title}</span>
                       <span className="text-sm tabular-nums">
-                        {n(j.runs)} runs, {every(j.everyMin)}
+                        {n(j.runs)} runs, {id === 'air-report' ? 'at 7 AM and 6 PM' : every(j.everyMin)}
                       </span>
                     </p>
                     <p className="text-sm text-muted">{did}</p>

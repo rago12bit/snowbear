@@ -89,4 +89,4 @@ export const BAND_HI: Record<string, string> = {
   Severe: 'गंभीर',
   unknown: 'रीडिंग नहीं',
 };
-export const KIND_HI: Record<string, string> = { blanket: 'कंबल', jacket: 'जैकेट', sweater: 'स्वेटर', socks: 'मोज़े', cap: 'टोपी', other: 'अन्य सामान' };
+export const KIND_HI: Record<string, string> = { blanket: 'कंबल', jacket: 'जैकेट', sweater: 'स्वेटर', socks: 'मोज़े', cap: 'टोपी', mattress: 'गद्दे', durrie: 'दरी', other: 'अन्य सामान' };

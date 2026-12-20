@@ -7,8 +7,10 @@ import { crowdDelay, withCrowd } from '../../shared/crowd';
 import { decideAirAlert, type AirAlertMemory } from '../../shared/airAlert';
 import { CLAIM_HOLD_H, isLapsed } from '../../shared/relief';
 import { aqiFromPm25, categorise, cleanestHours, haversineKm, nowcast, stuckHours, type Reading } from '../../shared/air';
-import { refreshGround, type BiasState, type FogPoint, type StationForecast } from '../../shared/forecast';
+import { refreshGround, type AirForecast, type BiasState, type FogPoint, type StationForecast } from '../../shared/forecast';
 import { sampleAir, sampleVisibility } from './sampleDay';
+import { dailyHistory, type MonitorWeek } from '../../shared/history';
+import { playReport } from '../../shared/report';
 
 type Row = Record<string, any> & { id: string; createdAt: string; updatedAt: string };
 type Filter = Record<string, { eq?: unknown; ne?: unknown }>;
@@ -139,6 +141,20 @@ const STATIONS: { id: string; name: string; lat: number; lon: number; k: number;
   { id: 's7', name: 'Sri Aurobindo Marg', lat: 28.5531, lon: 77.2063, k: 1, ageMin: 25, stuckAt: 154, stuckFor: 9 },
 ];
 
+/** A sample monitor's last week, hour by hour from the sample smog, as the monitorWeek query gives it. */
+function monitorWeek(stationId: string): MonitorWeek | null {
+  const s = STATIONS.find((x) => x.id === stationId);
+  if (!s) return null;
+  const end = Math.floor((Date.now() - s.ageMin * 60_000) / 3_600_000) * 3_600_000;
+  const hours = Array.from({ length: 7 * 24 }, (_, i) => {
+    const when = end - i * 3_600_000;
+    // Earlier in the week the spell was building: a little cleaner each day back.
+    const easing = 1 - Math.min(0.45, (i / 24) * 0.08);
+    return { at: new Date(when).toISOString(), pm25: Math.round(sampleAir(s.lat, s.lon, when) * s.k * easing) };
+  });
+  return { station: s.name, days: dailyHistory(hours) };
+}
+
 function refreshAir() {
   for (const g of table('Ground')) {
     const readings: Reading[] = STATIONS.map((s) => {
@@ -211,7 +227,7 @@ function claimBundle({ bundleId, needId, claimedFor }: { bundleId: string; needI
 
 /** The claim sweep, as the scheduled job runs it: lapsed claims go back, and their volunteer is told. */
 function sweepClaims() {
-  const names: Record<string, string> = { blanket: 'blankets', jacket: 'jackets', sweater: 'sweaters', socks: 'pairs of socks', cap: 'caps', other: 'items' };
+  const names: Record<string, string> = { blanket: 'blankets', jacket: 'jackets', sweater: 'sweaters', socks: 'pairs of socks', cap: 'caps', mattress: 'mattresses', durrie: 'durries', other: 'items' };
   for (const b of table('Bundle').filter((r) => isLapsed(r.status, r.claimedAt))) {
     // patch() changes the row in place: note who held it first.
     const heldBy = b.claimedBy;
@@ -292,6 +308,20 @@ function seed() {
   insert('Ground', { name: 'Lodhi Garden lawn', lat: 28.5933, lon: 77.2197 });
   insert('Ground', { name: 'Dwarka Sector 11', lat: 28.5921, lon: 77.0460 });
   refreshAir();
+  // The latest twice-daily air report, as the air-report job sent it at 7 AM or 6 PM.
+  {
+    const lastSlot = (() => {
+      const ist = new Date(Date.now() + 5.5 * 3_600_000);
+      const day = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 5.5 * 3_600_000;
+      const h = ist.getUTCHours();
+      return h >= 18 ? day + 18 * 3_600_000 : h >= 7 ? day + 7 * 3_600_000 : day - 6 * 3_600_000;
+    })();
+    const report = playReport(
+      table('Ground').map((g) => ({ name: g.name, forecast: g.forecast ? (JSON.parse(g.forecast) as AirForecast) : null })),
+      lastSlot,
+    );
+    if (report) insert('Alert', { source: 'air', title: report.title, body: report.body, read: false, createdAt: new Date(lastSlot).toISOString() });
+  }
 
   // ---- Blanket Run: three drop-off points, three shelters, one run under way ----
   const p1 = insert('CollectionPoint', { name: 'Community hall, Lajpat Nagar', lat: 28.5677, lon: 77.2433, hours: { days: [6, 0], open: '10:00', close: '18:00' } });
@@ -356,6 +386,7 @@ export function createLocalClient() {
     queries: {
       checkTrips: async () => ({ data: checkTrips() }),
       refreshAir: async () => ({ data: refreshAir() }),
+      monitorWeek: async ({ stationId }: { stationId: string }) => ({ data: monitorWeek(stationId) }),
     },
     mutations: {
       claimBundle: async (args: { bundleId: string; needId?: string; claimedFor?: number }) => claimBundle(args),

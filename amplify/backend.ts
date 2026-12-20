@@ -18,8 +18,9 @@ import { assistant } from './functions/assistant/resource';
 import { roads } from './functions/roads/resource';
 import { claimSweep } from './functions/claim-sweep/resource';
 import { ops as opsFn } from './functions/ops/resource';
+import { airReport } from './functions/air-report/resource';
 
-const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads, claimSweep, ops: opsFn });
+const backend = defineBackend({ auth, data, fogCheck, airSync, shelterSync, assistant, roads, claimSweep, ops: opsFn, airReport });
 
 // Road times on the Blanket Run come from Amazon Location's routes.
 backend.roads.resources.lambda.addToRolePolicy(
@@ -74,6 +75,7 @@ backend.ops.addEnvironment(
     'air-sync': airLambda.functionName,
     'shelter-sync': backend.shelterSync.resources.lambda.functionName,
     'claim-sweep': backend.claimSweep.resources.lambda.functionName,
+    'air-report': backend.airReport.resources.lambda.functionName,
     chronos: chronos.functionName,
     assistant: assistantLambda.functionName,
     roads: backend.roads.resources.lambda.functionName,
@@ -95,6 +97,7 @@ const jobs: { name: string; fn: IFunction; everyMin: number; loggedErrorsPerHour
   { name: 'air-sync', fn: airLambda, everyMin: 30, loggedErrorsPerHour: 4 },
   { name: 'shelter-sync', fn: backend.shelterSync.resources.lambda, everyMin: 360, loggedErrorsPerHour: 3 },
   { name: 'claim-sweep', fn: backend.claimSweep.resources.lambda, everyMin: 15, loggedErrorsPerHour: 3 },
+  { name: 'air-report', fn: backend.airReport.resources.lambda, everyMin: 780, loggedErrorsPerHour: 3 },
 ];
 const alarmList: Alarm[] = [];
 const widgets: GraphWidget[] = [];
@@ -142,7 +145,7 @@ for (const job of jobs) {
   widgets.push(
     new GraphWidget({
       title: job.name,
-      width: 24 / jobs.length,
+      width: 8,
       left: [job.fn.metricInvocations({ period: Duration.minutes(30), statistic: 'Sum', label: 'runs' })],
       right: [job.fn.metricErrors({ period: Duration.minutes(30), statistic: 'Sum', label: 'failed runs' }), logged.with({ period: Duration.minutes(30), label: 'logged errors' })],
     }),
@@ -164,7 +167,7 @@ new Dashboard(ops, 'JobsDashboard', {
   // One per deployment: the hosted branch, or the developer sandbox.
   dashboardName: `snowbear-jobs-${process.env.AWS_BRANCH ?? 'sandbox'}`,
   widgets: [
-    [new TextWidget({ markdown: '## Snowbear background jobs\nFog check every 5 min, air every 30 min, night shelters every 6 h, lapsed pickups every 15 min; the air job asks Chronos-Bolt for each monitor.', width: 24, height: 2 })],
+    [new TextWidget({ markdown: '## Snowbear background jobs\nFog check every 5 min, air every 30 min, night shelters every 6 h, lapsed pickups every 15 min, the air report at 7 AM and 6 PM IST; the air job asks Chronos-Bolt for each monitor.', width: 24, height: 2 })],
     [new AlarmStatusWidget({ title: 'Alarms', alarms: alarmList, width: 24, height: 4 })],
     widgets,
     [

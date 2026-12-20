@@ -156,10 +156,18 @@ export function useHere() {
   return { here, state, ask };
 }
 
-export const KINDS: ItemKind[] = ['blanket', 'jacket', 'sweater', 'socks', 'cap', 'other'];
-export const KIND_LABEL: Record<ItemKind, string> = { blanket: 'Blankets', jacket: 'Jackets', sweater: 'Sweaters', socks: 'Socks', cap: 'Caps', other: 'Other' };
+export const KINDS: ItemKind[] = ['blanket', 'jacket', 'sweater', 'socks', 'cap', 'mattress', 'durrie', 'other'];
+export const KIND_LABEL: Record<ItemKind, string> = { blanket: 'Blankets', jacket: 'Jackets', sweater: 'Sweaters', socks: 'Socks', cap: 'Caps', mattress: 'Mattresses', durrie: 'Durries', other: 'Other' };
 
-export const plural = (n: number, kind: string) => `${n} ${kind === 'socks' ? (n === 1 ? 'pair of socks' : 'pairs of socks') : kind === 'other' ? (n === 1 ? 'item' : 'items') : n === 1 ? kind : `${kind}s`}`;
+const WORDS: Record<string, [string, string]> = {
+  socks: ['pair of socks', 'pairs of socks'],
+  mattress: ['mattress', 'mattresses'],
+  durrie: ['durrie', 'durries'],
+  other: ['item', 'items'],
+};
+/** The word for n of a kind: "1 mattress", "3 pairs of socks". */
+export const kindWord = (n: number, kind: string) => (WORDS[kind] ?? [kind, `${kind}s`])[n === 1 ? 0 : 1];
+export const plural = (n: number, kind: string) => `${n} ${kindWord(n, kind)}`;
 
 /** Beds that were empty last night, a fair guess at tonight. */
 /** Chance of a bed tonight from the last nights and tonight's low. */

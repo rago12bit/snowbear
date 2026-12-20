@@ -2,6 +2,7 @@ import { cleanestHours, haversineKm, hourlyFromMeasurements, nowcastAt, stuckHou
 import { refreshGround, stationContext, type BiasState, type StationForecast } from '../../../shared/forecast';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { decideAirAlert, type AirAlertMemory } from '../../../shared/airAlert';
+import { dailyHistory, type MonitorWeek } from '../../../shared/history';
 import { dataClient, listAll, must } from '../data-client';
 import { notify } from '../notify';
 import { pm25Forecast, pm25Now } from '../open-meteo';
@@ -159,9 +160,22 @@ const parse = <T>(v: unknown): T | null => {
   }
 };
 
-// Runs on a schedule, and on demand from the app's refreshAir query.
+/** A monitor's last 7 days from OpenAQ's hourly averages, for the monitorWeek query. */
+async function monitorWeek(stationId: string): Promise<MonitorWeek | null> {
+  if (!hasStations() || !/^\d{1,12}$/.test(stationId)) return null;
+  const { results } = await openaq<{ results: (Location & { name: string })[] }>(`/locations/${stationId}`);
+  const loc = results[0];
+  const sensor = loc?.sensors.find((s) => s.parameter.id === PM25);
+  if (!sensor) return null;
+  const from = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { results: hours } = await openaq<{ results: Hour[] }>(`/sensors/${sensor.id}/hours?datetime_from=${from}&limit=200`);
+  return { station: loc.name, days: dailyHistory(hours.map((h) => ({ at: h.period.datetimeFrom.utc, pm25: h.value }))) };
+}
+
+// Runs on a schedule, and on demand from the app's refreshAir and monitorWeek queries.
 // Forecasts come from Open-Meteo and need no key; station readings need OpenAQ.
-export const handler = async (): Promise<boolean> => {
+export const handler = async (event?: { arguments?: { stationId?: string } }): Promise<boolean | MonitorWeek | null> => {
+  if (event?.arguments?.stationId) return monitorWeek(event.arguments.stationId);
   latestCache.clear();
   hoursCache.clear();
   recentCache.clear();

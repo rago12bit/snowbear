@@ -2,7 +2,7 @@
 // panel: each background job's runs, and the work those runs did.
 
 export interface JobRuns {
-  id: 'fog-check' | 'air-sync' | 'shelter-sync' | 'claim-sweep';
+  id: 'fog-check' | 'air-sync' | 'shelter-sync' | 'claim-sweep' | 'air-report';
   /** Minutes between scheduled runs. */
   everyMin: number;
   runs: number;

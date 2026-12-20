@@ -1,6 +1,6 @@
 import { Loading, OfflineNote, type LiveStatus } from '../../lib/live';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, Clock, Copy, HandHeart, LocateFixed, MapPin, Megaphone, MessageCircle, Navigation, Package, Phone, QrCode, Search, Share2, Truck, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BedDouble, CheckCircle2, ChevronRight, Clock, Copy, HandHeart, LocateFixed, MapPin, Megaphone, Navigation, Package, Phone, QrCode, Search, Share2, Truck, Undo2 } from 'lucide-react';
 import { haversineKm } from '../../../shared/air';
 import { CLAIM_HOLD_H, checkPickup, heldUntil, rankNeeds, remainingNeed, rerouteOptions, suggestPickups, type Bundle as PlainBundle, type ItemKind, type Need as PlainNeed } from '../../../shared/relief';
 import { client, currentUserId, errorText } from '../../lib/amplify';
@@ -416,60 +416,14 @@ function HelplineBar({ ctx, light = false }: { ctx: Ctx; light?: boolean }) {
           <a href={tel(h?.tollFree ?? HELPLINE)} className={cx('font-semibold underline underline-offset-2', light ? 'text-ink' : 'text-white')}>
             Call {h?.tollFree ?? HELPLINE}, free, day and night
           </a>
-        </p>
-        {h?.whatsapp && <ReportCold whatsapp={h.whatsapp} light={light} />}
-        <p className={cx('mt-2 text-xs', light ? 'text-muted' : 'text-white/75')}>
-          DUSIB's Rain Basera app takes a photo and the place too: give a missed call to{' '}
-          <a href={tel(RAIN_BASERA_MISSED_CALL)} className="font-semibold underline underline-offset-2">
-            {RAIN_BASERA_MISSED_CALL}
-          </a>{' '}
-          and it texts you the link.
+          {h?.whatsapp && (
+            <a href={`https://wa.me/91${h.whatsapp}`} target="_blank" rel="noreferrer" className={cx('underline underline-offset-2', light ? 'text-muted' : 'text-white/85')}>
+              WhatsApp {h.whatsapp}
+            </a>
+          )}
         </p>
       </div>
     </div>
-  );
-}
-
-/** DUSIB sends the app's link by text to anyone who gives this number a missed call. */
-const RAIN_BASERA_MISSED_CALL = '8826400500';
-
-/**
- * One tap opens WhatsApp to DUSIB's rescue line with where you are filled in.
- * Nothing is sent until you press send in WhatsApp.
- */
-function ReportCold({ whatsapp, light }: { whatsapp: string; light: boolean }) {
-  const [state, setState] = useState<'idle' | 'locating'>('idle');
-  const open = (where: string) => {
-    const text = `Someone is sleeping out in the cold and needs a night shelter. ${where} Please send a rescue team.`;
-    window.location.href = `https://wa.me/91${whatsapp}?text=${encodeURIComponent(text)}`;
-  };
-  const go = () => {
-    if (!navigator.geolocation) return open('Place: (please type where).');
-    setState('locating');
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setState('idle');
-        open(`Location: https://maps.google.com/?q=${p.coords.latitude.toFixed(5)},${p.coords.longitude.toFixed(5)}`);
-      },
-      () => {
-        setState('idle');
-        open('Place: (please type where).');
-      },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
-    );
-  };
-  return (
-    <button
-      type="button"
-      onClick={go}
-      disabled={state === 'locating'}
-      className={cx(
-        'mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold disabled:opacity-60',
-        light ? 'border border-line bg-card text-ink hover:border-ice' : 'bg-white/15 text-white hover:bg-white/25',
-      )}
-    >
-      <MessageCircle size={15} aria-hidden /> {state === 'locating' ? 'Finding where you are…' : `Report on WhatsApp ${whatsapp}, with your location`}
-    </button>
   );
 }
 

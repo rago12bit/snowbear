@@ -26,7 +26,7 @@ import { isNight } from '../../../shared/sun';
 import { BAND_HI, FOG_HI, agoT, useLang } from '../../lib/i18n';
 import { BehindSnowbear } from './Behind';
 import { DepartureBoard } from './Board';
-import { KIND_LABEL } from '../relief/data';
+import { kindWord } from '../relief/data';
 import { boardRows, boardSummary, type BoardRow, type BoardTrip } from '../../../shared/board';
 
 type Trip = Model<'Trip'>;
@@ -221,7 +221,7 @@ export function TodayPage({ goTo }: PageProps) {
       ? { trainNo: live.nextOption.trainNo, dep: Date.parse(live.nextOption.scheduledDep) + (live.nextOption.delayMin ?? 0) * MIN, makeChance: live.nextOption.makeChance }
       : undefined,
   }));
-  const kindLabel = (kind: ItemKind, n: number) => (kind === 'other' ? (n === 1 ? 'item' : 'items') : n === 1 ? KIND_LABEL[kind].toLowerCase().replace(/s$/, '') : KIND_LABEL[kind].toLowerCase());
+  const kindLabel = (kind: ItemKind, n: number) => kindWord(n, kind);
   const rows: BoardRow[] = boardRows({
     now: boardNow,
     clock: dayClock,

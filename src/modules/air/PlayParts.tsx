@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ExternalLink, Flag, Share2 } from 'lucide-react';
 import { aqiFromPm25, categorise, type Category } from '../../../shared/air';
 import { GROUPS, PLAY_TEXT, bestHourFor, grapStage, needsMask, playLevel, weekTally, type Group, type PlayLog } from '../../../shared/play';
+import { bestDay, dayLevel, dayName, outlookDays, pm25Days, type OutlookDay } from '../../../shared/outlook';
 import { shareCard } from '../../lib/shareCard';
 import { Chip, cx } from '../../lib/ui';
 import { BAND_HI, useLang, useT } from '../../lib/i18n';
@@ -249,5 +250,68 @@ export function ReportBurning() {
         {t('Find Green Delhi', 'Green Delhi खोजें')} <ExternalLink size={13} aria-hidden />
       </a>
     </p>
+  );
+}
+
+/**
+ * The next few days at a ground from the CAMS model's 5-day forecast: each
+ * day's cleanest daylight hour and what it allows for who's playing.
+ */
+export function Outlook({ group, ground, lat, lon }: { group: Group; ground: string; lat: number; lon: number }) {
+  const t = useT();
+  const [days, setDays] = useState<OutlookDay[] | null | 'failed'>(null);
+  useEffect(() => {
+    let live = true;
+    setDays(null);
+    pm25Days(lat, lon)
+      .then((h) => live && setDays(outlookDays(h)))
+      .catch(() => live && setDays('failed'));
+    return () => {
+      live = false;
+    };
+  }, [lat, lon]);
+  if (days === 'failed' || (days && days.length < 2)) return null;
+  const who = GROUPS.find((g) => g.id === group)!;
+  const top = days ? bestDay(days.slice(1), group) : null;
+  return (
+    <section className="mt-4 rounded-2xl border border-line bg-card p-3.5" aria-labelledby="outlook">
+      <h2 id="outlook" className="font-semibold">
+        {t(`The next few days at ${ground}`, `${ground} पर अगले कुछ दिन`)}
+      </h2>
+      {!days ? (
+        <p className="mt-1 text-sm text-muted">{t('Reading the forecast…', 'पूर्वानुमान पढ़ रहे हैं…')}</p>
+      ) : (
+        <>
+          {top && (
+            <p className="mt-0.5 text-sm">
+              {t(
+                `Best ahead for ${who.label.toLowerCase()}: ${dayName(top.date)} around ${istClock(new Date(top.bestMs).toISOString())}, ${PLAY_TEXT[dayLevel(top, group)].en.toLowerCase()}.`,
+                `${who.hi} के लिए आगे सबसे अच्छा: ${dayName(top.date)} लगभग ${istClock(new Date(top.bestMs).toISOString())}, ${PLAY_TEXT[dayLevel(top, group)].hi}।`,
+              )}
+            </p>
+          )}
+          <ol className="mt-2.5 grid grid-cols-5 gap-1.5">
+            {days.slice(0, 5).map((d) => (
+              <li
+                key={d.date}
+                className={cx('rounded-xl border px-1 py-2 text-center', top?.date === d.date ? 'border-ink' : 'border-line')}
+                aria-label={`${dayName(d.date)}: best ${istClock(new Date(d.bestMs).toISOString())}, AQI ${d.bestAqi}, ${PLAY_TEXT[dayLevel(d, group)].en.toLowerCase()}`}
+              >
+                <span className="block text-xs font-medium">{dayName(d.date) === 'Tomorrow' ? t('Tmrw', 'कल') : dayName(d.date)}</span>
+                <span className="mx-auto mt-1.5 block h-2 w-8 rounded-full" style={{ background: BAND_COLOR[d.category] }} aria-hidden />
+                <span className="mt-1 block text-base font-semibold tabular-nums">{d.bestAqi}</span>
+                <span className="block text-[11px] text-muted">{istClock(new Date(d.bestMs).toISOString())}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-2 text-xs text-muted">
+            {t(
+              "Each day's cleanest hour between 7 AM and 6 PM, from the CAMS model's forecast. Days further out are less certain, and no monitor has checked them yet.",
+              'हर दिन सुबह 7 से शाम 6 के बीच का सबसे साफ़ घंटा, CAMS मॉडल के पूर्वानुमान से। आगे के दिन कम पक्के हैं, किसी मॉनिटर ने अभी जाँचा नहीं।',
+            )}
+          </p>
+        </>
+      )}
+    </section>
   );
 }

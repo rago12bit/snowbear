@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ChevronDown, LocateFixed, MapPin, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { aqiFromPm25, categorise, haversineKm, rankGrounds, type Category, type GroundAssessment, type Reading } from '../../../shared/air';
 import type { Group, PlayLog } from '../../../shared/play';
-import { GroupPicker, LogPlay, PlayAdvice, ReportBurning, WeekTally, useGroup, usePlayLog } from './PlayParts';
+import { GroupPicker, LogPlay, Outlook, PlayAdvice, ReportBurning, WeekTally, useGroup, usePlayLog } from './PlayParts';
 import { correctedSeries, valueAtSmooth, type AirForecast, type HourValue } from '../../../shared/forecast';
 import type { BacktestSummary } from '../../../shared/backtest';
+import { weekTrend, type MonitorWeek } from '../../../shared/history';
 import { client, errorText, localMode, parseJson, type Model } from '../../lib/amplify';
 import { Headline, MapSheet } from '../../lib/layout';
 import { MapView, type Mover, type Pin } from '../../lib/MapView';
@@ -247,6 +248,7 @@ export function AirPage(_: PageProps) {
         />
       )}
       <WeekTally log={log} />
+      {best && <Outlook group={group} ground={best.ground.name} lat={best.ground.lat} lon={best.ground.lon} />}
 
       <div className="mt-6 space-y-3">
         {loadStatus === 'offline' && <OfflineNote what="grounds" onRetry={retry} savedAt={savedAt} />}
@@ -693,6 +695,7 @@ function GroundCard({
           )}
           {isNow && <QuietMonitors a={a} readings={ground.readings} />}
           {isNow && <AirWorkings a={a} f={f} />}
+          {isNow && <MonitorWeekPanel readings={ground.readings} />}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="text-xs text-muted">
               {t('Updated', 'अपडेट')} {agoT(t, ground.latestAt)}
@@ -862,5 +865,61 @@ function AqiKey() {
         <span>{t('Severe', BAND_HI.Severe)}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * The nearest working monitor's last 7 days, a bar a day: whether this spell
+ * is easing or building. Fetched from OpenAQ only when opened.
+ */
+function MonitorWeekPanel({ readings }: { readings: unknown }) {
+  const t = useT();
+  const rs = (parseJson<Reading[]>(readings as string) ?? []).filter((r) => (r.stuckH ?? 0) < 6 && Date.now() - Date.parse(r.measuredAt) < 24 * HOUR).sort((a, b) => a.distanceKm - b.distanceKm);
+  const near = rs[0];
+  const [week, setWeek] = useState<MonitorWeek | null | 'loading' | 'failed'>(null);
+  if (!near) return null;
+  const load = async () => {
+    if (week) return;
+    setWeek('loading');
+    try {
+      const { data, errors } = await client.queries.monitorWeek({ stationId: near.stationId });
+      const w = (typeof data === 'string' ? JSON.parse(data) : data) as MonitorWeek | null;
+      setWeek(errors || !w || !w.days.length ? 'failed' : w);
+    } catch {
+      setWeek('failed');
+    }
+  };
+  const trend = week && typeof week === 'object' ? weekTrend(week.days) : null;
+  const max = week && typeof week === 'object' ? Math.max(...week.days.map((d) => d.avgAqi), 1) : 1;
+  return (
+    <details className="group mt-3 rounded-xl bg-paper/70 px-3 py-2" onToggle={(e) => (e.currentTarget.open ? void load() : undefined)}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+        {t(`Last 7 days at ${near.stationName}`, `${near.stationName} पर पिछले 7 दिन`)}
+        <ChevronDown size={15} className="shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      {week === 'loading' && <p className="mt-2 text-sm text-muted">{t('Reading the monitor…', 'मॉनिटर पढ़ रहे हैं…')}</p>}
+      {week === 'failed' && <p className="mt-2 text-sm text-muted">{t("This monitor's week isn't available right now.", 'इस मॉनिटर का हफ़्ता अभी नहीं मिल रहा।')}</p>}
+      {week && typeof week === 'object' && (
+        <>
+          {trend && (
+            <p className="mt-2 text-sm">
+              {trend === 'better'
+                ? t('Easing: the last two days were cleaner than the two before.', 'सुधर रहा है: पिछले दो दिन उससे पहले के दो दिनों से साफ़ थे।')
+                : t('Building: the last two days were dirtier than the two before.', 'बिगड़ रहा है: पिछले दो दिन उससे पहले के दो दिनों से ज़्यादा गंदे थे।')}
+            </p>
+          )}
+          <ol className="mt-2 flex h-24 items-end gap-1.5" aria-label={t('Average AQI each day', 'हर दिन का औसत AQI')}>
+            {week.days.map((d) => (
+              <li key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1" aria-label={`${d.date}: AQI ${d.avgAqi} on average, worst ${d.worstAqi}`}>
+                <span className="text-[11px] font-semibold tabular-nums">{d.avgAqi}</span>
+                <span className="w-full rounded-t-[4px]" style={{ height: `${Math.max(8, (d.avgAqi / max) * 60)}%`, background: BAND_COLOR[d.category] }} />
+                <span className="text-[11px] text-muted">{new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' })}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-1.5 text-xs text-muted">{t('Average AQI each day, from the monitor’s hourly readings on OpenAQ.', 'हर दिन का औसत AQI, OpenAQ पर मॉनिटर की घंटेवार रीडिंग से।')}</p>
+        </>
+      )}
+    </details>
   );
 }

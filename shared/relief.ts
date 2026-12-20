@@ -2,7 +2,7 @@
 
 import { haversineKm, phi } from './air.ts';
 
-export type ItemKind = 'blanket' | 'jacket' | 'sweater' | 'socks' | 'cap' | 'other';
+export type ItemKind = 'blanket' | 'jacket' | 'sweater' | 'socks' | 'cap' | 'mattress' | 'durrie' | 'other';
 
 export interface Bundle {
   id: string;

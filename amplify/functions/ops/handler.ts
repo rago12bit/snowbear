@@ -14,6 +14,8 @@ const SCHEDULE: Pick<JobRuns, 'id' | 'everyMin'>[] = [
   { id: 'air-sync', everyMin: 30 },
   { id: 'shelter-sync', everyMin: 360 },
   { id: 'claim-sweep', everyMin: 15 },
+  // 7 AM and 6 PM IST: the longer gap is 13 h.
+  { id: 'air-report', everyMin: 780 },
 ];
 
 const parse = <T>(v: unknown): T | null => {

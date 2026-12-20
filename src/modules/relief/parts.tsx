@@ -37,7 +37,7 @@ export function Steps({ at, of, title, onBack }: { at: number; of: number; title
   );
 }
 
-const KIND_EMOJI: Record<ItemKind, string> = { blanket: '🛏️', jacket: '🧥', sweater: '🧶', socks: '🧦', cap: '🧢', other: '📦' };
+const KIND_EMOJI: Record<ItemKind, string> = { blanket: '🛏️', jacket: '🧥', sweater: '🧶', socks: '🧦', cap: '🧢', mattress: '🛌', durrie: '🧵', other: '📦' };
 
 export function KindPicker({ value, onChange }: { value: ItemKind; onChange: (k: ItemKind) => void }) {
   return (

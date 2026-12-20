@@ -6,6 +6,7 @@ import { assistant } from '../functions/assistant/resource';
 import { roads } from '../functions/roads/resource';
 import { claimSweep } from '../functions/claim-sweep/resource';
 import { ops } from '../functions/ops/resource';
+import { airReport } from '../functions/air-report/resource';
 
 const schema = a
   .schema({
@@ -134,7 +135,7 @@ const schema = a
       .authorization((allow) => [allow.owner()]),
 
     // ---------- Relief: warm clothing drives ----------
-    ItemKind: a.enum(['blanket', 'jacket', 'sweater', 'socks', 'cap', 'other']),
+    ItemKind: a.enum(['blanket', 'jacket', 'sweater', 'socks', 'cap', 'mattress', 'durrie', 'other']),
     CollectionPoint: a
       .model({
         name: a.string().required(),
@@ -189,6 +190,13 @@ const schema = a
     refreshAir: a
       .query()
       .returns(a.boolean())
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(airSync)),
+    // An air monitor's last 7 days, averaged per day (MonitorWeek from shared/history.ts).
+    monitorWeek: a
+      .query()
+      .arguments({ stationId: a.string().required() })
+      .returns(a.json())
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(airSync)),
 
@@ -262,6 +270,7 @@ const schema = a
     allow.resource(airSync),
     allow.resource(shelterSync),
     allow.resource(claimSweep),
+    allow.resource(airReport).to(['query', 'mutate']),
     allow.resource(ops).to(['query']),
   ]);
 
