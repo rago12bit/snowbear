@@ -7,11 +7,9 @@
 <p align="center"><b>Made for everyone getting through chilly winters.</b><br>
 Warm clothes where they're needed, clean air to play in, and trains you won't miss.</p>
 
-<p align="center"><a href="https://main.d1pq658ujr46al.amplifyapp.com"><b>Open the live app ❄</b></a></p>
+<p align="center"><a href="https://main.d1pq658ujr46al.amplifyapp.com"><b>Open the live app ❄</b></a> &nbsp;·&nbsp; <a href="https://youtu.be/QlEx6SWb_IM"><b>Watch the 3-minute demo ▶</b></a></p>
 
 <p align="center"><img src="docs/readme/demo.gif" width="840" alt="Snowbear in use: the Home card, the shelter map, the Clear Air answer and a train connection flipping to Plan B"></p>
-
-<p align="center"><a href="https://youtu.be/QlEx6SWb_IM"><img src="docs/readme/video.jpg" width="560" alt="Watch the 3-minute demo of Snowbear"></a></p>
 
 ## What it does
 
@@ -52,43 +50,20 @@ Warm clothes where they're needed, clean air to play in, and trains you won't mi
 | Background checks a day | **438** |
 | Automated tests | **98**, all passing |
 
-```mermaid
----
-config:
-  xyChart:
-    width: 760
-    height: 300
-    chartOrientation: horizontal
-    showDataLabel: true
-  themeVariables:
-    xyChart:
-      plotColorPalette: "#2da44e"
----
-xychart-beta
-  title "Clear Air over 151 mornings: PM2.5 in the hour picked (lower is cleaner)"
-  x-axis ["Day's average", "Yesterday's cleanest hours", "Snowbear's pick", "Best in hindsight"]
-  y-axis "PM2.5 (µg/m³)" 0 --> 120
-  bar [106, 85, 78, 68]
-```
+| Clear Air, 151 mornings | PM2.5 in the hour picked (µg/m³, lower is cleaner) |
+|---|---|
+| The day's average | `████████████████████` 106 |
+| Yesterday's cleanest hours | `████████████████` 85 |
+| **Snowbear's pick** | `██████████████▊` **78** |
+| Best hour, in hindsight | `████████████▉` 68 |
 
-```mermaid
----
-config:
-  xyChart:
-    width: 760
-    height: 320
-    chartOrientation: horizontal
-    showDataLabel: false
-  themeVariables:
-    xyChart:
-      plotColorPalette: "#2da44e"
----
-xychart-beta
-  title "Background checks a day (438 in all)"
-  x-axis ["Fog check", "Claim sweep", "Air check", "Shelter sync", "Air report"]
-  y-axis "Runs a day" 0 --> 300
-  bar [288, 96, 48, 4, 2]
-```
+| Background job | Runs a day |
+|---|---|
+| Fog check | `████████████████████` 288 |
+| Claim sweep | `██████▋` 96 |
+| Air check | `███▍` 48 |
+| Shelter sync | `▎` 4 |
+| Air report | `▏` 2 |
 
 ## How it works
 
